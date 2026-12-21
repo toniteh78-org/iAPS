@@ -28,5 +28,6 @@ class AppServices: ObservableObject {
         carbsStorage = resolver.resolve(CarbsStorage.self)!
         calendarManager = resolver.resolve(CalendarManager.self)!
         _ = FreeAPSApp.resolver.resolve(CoreDataStorageGlucoseSaver.self)!
+        _ = FreeAPSApp.resolver.resolve(ReportArchive.self)
     }
 }
