@@ -1,0 +1,26 @@
+name: apply-report
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: report
+      - name: Apply add-on
+        run: |
+          set -e
+          test -f report-addon.zip
+          rm -rf /tmp/addon && mkdir /tmp/addon
+          unzip -q report-addon.zip -d /tmp/addon
+          sha256sum -c /tmp/addon/EXPECTED.sha256
+          cp -r /tmp/addon/files/. .
+          rm report-addon.zip
+          git config user.name "report-bot"
+          git config user.email "report-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Report archive, stage 1 (read-only listener)"
+          git push origin report
