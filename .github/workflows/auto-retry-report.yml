@@ -1,0 +1,38 @@
+name: auto-retry-report
+on:
+  workflow_run:
+    workflows: ["4. Build iAPS"]
+    types: [completed]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 10
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry only when no Mac was assigned
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -e
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100")
+          real=$(echo "$jobs" | jq '[.jobs[] | select(.conclusion=="failure") | select((.steps|length) > 0)] | length')
+          noacq=$(echo "$jobs" | jq '[.jobs[] | select(.conclusion=="failure") | select((.steps|length) == 0)] | length')
+          echo "attempt=$ATTEMPT real_failures=$real not_started=$noacq"
+          if [ "$real" -gt 0 ]; then
+            echo "Real failure in a step. No automatic retry." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$noacq" -eq 0 ]; then
+            echo "No failed jobs of the not-started kind. Nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Attempt $ATTEMPT of 10: no Mac runner was assigned. Waiting 10 minutes, then retrying." | tee -a "$GITHUB_STEP_SUMMARY"
+          sleep 600
+          gh run rerun "$RUN_ID" --failed --repo "$REPO"
