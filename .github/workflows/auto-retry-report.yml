@@ -22,17 +22,13 @@ jobs:
         run: |
           set -e
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100")
-          real=$(echo "$jobs" | jq '[.jobs[] | select(.conclusion=="failure") | select((.steps|length) > 0)] | length')
-          noacq=$(echo "$jobs" | jq '[.jobs[] | select(.conclusion=="failure") | select((.steps|length) == 0)] | length')
-          echo "attempt=$ATTEMPT real_failures=$real not_started=$noacq"
+          echo "$jobs" | jq -r '.jobs[] | "job: \(.name) | conclusion=\(.conclusion) | steps=\(.steps|length)"'
+          real=$(echo "$jobs" | jq '[.jobs[].steps[]? | select(.conclusion=="failure")] | length')
+          echo "attempt=$ATTEMPT failed_steps=$real"
           if [ "$real" -gt 0 ]; then
-            echo "Real failure in a step. No automatic retry." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "A step really failed (failed_steps=$real). No automatic retry." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if [ "$noacq" -eq 0 ]; then
-            echo "No failed jobs of the not-started kind. Nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "Attempt $ATTEMPT of 10: no Mac runner was assigned. Waiting 10 minutes, then retrying." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Attempt $ATTEMPT of 10: build failed with no failed step, so no Mac was assigned. Waiting 10 minutes, then retrying." | tee -a "$GITHUB_STEP_SUMMARY"
           sleep 600
           gh run rerun "$RUN_ID" --failed --repo "$REPO"
