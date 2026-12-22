@@ -1,0 +1,97 @@
+name: test-novo
+run-name: "test-novo: ${{ inputs.what || 'novo' }}"
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "novo = newest iAPS dev, report = my report branch"
+        type: choice
+        options: [novo, report]
+        default: novo
+  schedule:
+    - cron: "17 3 * * 1"
+permissions:
+  contents: read
+jobs:
+  news:
+    name: What is new
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.list.outputs.build }}
+    steps:
+      - name: List changes
+        id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          WHAT: ${{ inputs.what || 'novo' }}
+        run: |
+          set -euo pipefail
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          if [ "$WHAT" = "report" ]; then
+            echo "Testing the report branch." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          UP=Artificial-Pancreas/iAPS
+          MINE=$(gh api "repos/$REPO/commits/dev" --jq .sha)
+          gh api "repos/$UP/compare/$MINE...dev" > cmp.json
+          N=$(jq .total_commits cmp.json)
+          VERSION=$(gh api "repos/$UP/contents/Config.xcconfig?ref=dev" -H "Accept: application/vnd.github.raw" | sed -n 's/^APP_VERSION *= *//p')
+          jq -r '.commits | reverse | .[] | select(.parents | length < 2) | "- \(.commit.author.date[0:10]) \(.commit.message | split("\n")[0])"' cmp.json > list.txt
+          jq -r '.files[]?.filename' cmp.json | grep -E '^(DanaKit|LoopKit|Core_Data|FreeAPS/Resources/javascript|FreeAPS/Sources/APS/(OpenAPS|APSManager|DeviceDataManager))' > care.txt || true
+          {
+            echo "## iAPS dev $VERSION: $N new commits"
+            echo "### Dana, algorithm, dosing or database"
+            if [ -s care.txt ]; then sed 's/^/- /' care.txt; else echo "- nothing"; fi
+            echo "### All changes"
+            cat list.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT" = "schedule" ]; then
+            LAST=$(gh api "repos/$UP/commits/dev" --jq .commit.committer.date)
+            AGE=$(( ($(date +%s) - $(date -d "$LAST" +%s)) / 86400 ))
+            if [ "$N" -eq 0 ] || [ "$AGE" -gt 7 ]; then echo "build=false" >> "$GITHUB_OUTPUT"; fi
+          fi
+
+  compile:
+    name: Compile only
+    needs: news
+    if: needs.news.outputs.build == 'true'
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ inputs.what == 'report' && github.repository || 'Artificial-Pancreas/iAPS' }}
+          ref: ${{ inputs.what == 'report' && 'report' || 'dev' }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select --switch "$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: Download packages
+        run: |
+          retry() { for i in 1 2 3 4; do "$@" && return 0; echo "try $i failed"; sleep 30; done; return 1; }
+          retry swift package --package-path BuildTools resolve
+          retry xcodebuild -resolvePackageDependencies -workspace FreeAPS.xcworkspace -scheme FreeAPSWorkspace
+      - name: Compile without signing and without TestFlight
+        run: |
+          set -o pipefail
+          xcodebuild build -workspace FreeAPS.xcworkspace -scheme FreeAPSWorkspace \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee build.log | grep -E "error:|warning: unre|BUILD " || true
+          if grep -q "BUILD SUCCEEDED" build.log; then
+            echo "## OK: it compiles" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Errors"
+              echo '```'
+              grep -E "error:" build.log | sed "s|$PWD/||g" | sort -u | head -80
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
