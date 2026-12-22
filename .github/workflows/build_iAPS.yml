@@ -68,7 +68,7 @@ jobs:
   build:
     name: Build
     needs: [check_certs,check_latest_from_upstream]
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     permissions:
       contents: write
     steps:
