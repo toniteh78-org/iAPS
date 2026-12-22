@@ -625,7 +625,7 @@ struct RptOverviewTab: View {
         if prefs.shows(.range) { rangeCard(a) }
         if prefs.shows(.goals), a.glucoseDays > 0 { goalsCard(a) }
         if !rows(a).isEmpty { RptRows(rows: rows(a), t: t) }
-        if a.stat.count > 0 { typicalCard(a) }
+        if a.stat.samples > 0 { typicalCard(a) }
     }
 
     private func rangeCard(_ a: RptAverage) -> some View {
@@ -658,7 +658,7 @@ struct RptOverviewTab: View {
     }
 
     private func goalsCard(_ a: RptAverage) -> some View {
-        let shown = days.filter { $0.stat.count > 0 }
+        let shown = days.filter { $0.stat.samples > 0 }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(a.goalDays(prefs.goals))").font(.system(size: 36, weight: .bold)).foregroundColor(Color(t.ink.scoreText[2]))
@@ -697,7 +697,7 @@ struct RptOverviewTab: View {
     private func rows(_ a: RptAverage) -> [(String, String)] {
         let daily = days.count > 1 ? " " + l.t("на ден", "pro Tag", "per day") : ""
         var out: [(String, String)] = []
-        if a.stat.count > 0 {
+        if a.stat.samples > 0 {
             out.append((
                 l.t("Средна глюкоза", "Mittlere Glukose", "Average glucose"),
                 RptFmt.glucose(a.stat.avg, mmol: prefs.mmol, l) + " " + RptFmt.unit(prefs.mmol)
@@ -776,30 +776,30 @@ struct RptDaysTab: View {
 
     private var strip: some View {
         HStack(spacing: 0) {
-            ForEach(range.strip, id: \.self) { date in
-                let selected = date == range.anchor
-                let day = model.list(date, date).first
-                let marked: Color = t == .color ? Color.black : Color.white
-                Button { range.anchor = date } label: {
-                    VStack(spacing: 3) {
-                        Text(RptFmt.weekday(date, l)).font(.system(size: 11.5))
-                            .foregroundColor(selected ? marked : t.secondary)
-                        Text(RptFmt.dayNumber(date)).font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(selected ? marked : t.label)
-                        if let d = day, d.stat.count > 0, prefs.shows(.goals) {
-                            RptFace(score: d.stat.score(prefs.goals), theme: t, size: 17)
-                        } else {
-                            Color.clear.frame(width: 17, height: 17)
-                        }
-                    }
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? t.accent : Color.clear))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+            ForEach(range.strip, id: \.self) { date in stripCell(date) }
         }
+    }
+
+    private func stripCell(_ date: Date) -> some View {
+        let selected = date == range.anchor
+        let marked: Color = t == .color ? Color.black : Color.white
+        return Button { range.anchor = date } label: {
+            VStack(spacing: 3) {
+                Text(RptFmt.weekday(date, l)).font(.system(size: 11.5)).foregroundColor(selected ? marked : t.secondary)
+                Text(RptFmt.dayNumber(date)).font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(selected ? marked : t.label)
+                if let d = model.list(date, date).first, d.stat.samples > 0, prefs.shows(.goals) {
+                    RptFace(score: d.stat.score(prefs.goals), theme: t, size: 17)
+                } else {
+                    Color.clear.frame(width: 17, height: 17)
+                }
+            }
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? t.accent : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var list: some View {
@@ -865,7 +865,7 @@ struct RptDaysTab: View {
         let day = days.first { $0.date == date }
         return Button { open(date) } label: {
             VStack(spacing: 3) {
-                if let d = day, d.stat.count > 0 {
+                if let d = day, d.stat.samples > 0 {
                     RptFace(score: d.stat.score(prefs.goals), theme: t)
                 } else {
                     Circle().stroke(t.secondary.opacity(0.35), lineWidth: 1).frame(width: 31, height: 31)
@@ -945,7 +945,7 @@ struct RptCurveRow: View {
                     }
                 }
                 .frame(height: 58)
-                if stat.count > 0 {
+                if stat.samples > 0 {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(RptFmt.num(stat.inRange, 0, l) + "%").font(.system(size: 15.5, weight: .semibold)).foregroundColor(t.label)
                         Text("Ø " + RptFmt.glucose(stat.avg, mmol: prefs.mmol, l)).font(.system(size: 11.5)).foregroundColor(t.secondary)
@@ -993,7 +993,7 @@ struct RptDayDetail: View {
 
     private var tiles: [(String, String, Color)] {
         var out: [(String, String, Color)] = []
-        if day.stat.count > 0 {
+        if day.stat.samples > 0 {
             out.append((
                 RptFmt.num(day.stat.inRange, 0, l) + "%", l.t("в диап.", "im Ber.", "in range"),
                 Color(t.ink.scoreText[day.stat.score(prefs.goals)])

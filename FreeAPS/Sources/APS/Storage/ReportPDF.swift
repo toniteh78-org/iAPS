@@ -685,7 +685,7 @@ struct RptReport {
                 }
             )
         } else {
-            let shown = days.filter { $0.stat.count > 0 }.suffix(14)
+            let shown = days.filter { $0.stat.samples > 0 }.suffix(14)
             if !shown.isEmpty {
                 let step = p.w / Double(max(7, shown.count))
                 for (i, d) in shown.enumerated() {
@@ -778,7 +778,7 @@ struct RptReport {
             if o.has(.errors) {
                 for e in d.events where e.kind.isError { p.pen.triangle(56 + d.fraction(e.date) * 326, top + 9, 6, ink.error) }
             }
-            if d.stat.count > 0 {
+            if d.stat.samples > 0 {
                 let score = d.stat.score(o.goals)
                 p.pen.text(p.n(d.stat.inRange) + "%", 402, top + row * 0.42, 13.5, .bold, ink.scoreText[score])
                 p.pen.text(p.g(d.stat.avg), 456, top + row * 0.42, 11.5, .semibold, ink.label)
@@ -811,7 +811,7 @@ struct RptReport {
         columns += [RptColumn](repeating: RptColumn(width: 53), count: 4)
         head += [l.t("Базал", "Basal", "Basal"), l.t("Болуси", "Boli", "Boluses"), "SMB", l.t("Общо", "Gesamt", "Total")]
         let rows = list.map { d -> [String] in
-            let ok = d.stat.count > 0
+            let ok = d.stat.samples > 0
             var r = [
                 RptFmt.short(d.date, l), ok ? "\(p.n(d.stat.inRange))%" : "-", ok ? "\(p.n(d.stat.low))%" : "-",
                 ok ? p.g(d.stat.avg) : "-", "\(p.n(d.carbs)) g"
@@ -836,7 +836,7 @@ struct RptReport {
             let a = w.average
             let top = p.y
             p.pen.text(weekName(w), 0, top + 19, 9.5, .semibold, ink.label, max: 98)
-            if a.stat.count > 0 {
+            if a.stat.samples > 0 {
                 _ = p.pen.typical(a, 102, top + 2, 288, 27, ink, outer: false, width: 1.4)
                 let score = a.stat.score(o.goals)
                 p.pen.text(p.n(a.stat.inRange) + "%", 446, top + 20, 13, .bold, ink.scoreText[score], .right)
@@ -861,7 +861,7 @@ struct RptReport {
         head += [l.t("Базал", "Basal", "Basal"), l.t("Болуси", "Boli", "Boluses"), "SMB", l.t("Общо", "Gesamt", "Total")]
         p.table(columns, head, weeks.map { w -> [String] in
             let a = w.average
-            let ok = a.stat.count > 0
+            let ok = a.stat.samples > 0
             var r = [
                 weekName(w), ok ? "\(p.n(a.stat.inRange))%" : "-", ok ? "\(p.n(a.stat.low))%" : "-",
                 "\(a.goalDays(o.goals)) / \(a.glucoseDays)", p.n(a.carbs) + " g"
@@ -876,7 +876,7 @@ struct RptReport {
     private func dayPage(_ p: RptPage, _ d: RptDay) {
         let ink = p.ink
         p.header(RptFmt.long(d.date, l), RptFmt.year(d.date))
-        let ok = d.stat.count > 0
+        let ok = d.stat.samples > 0
         var tiles = [
             RptTile(
                 title: l.t("В диапазон", "Im Bereich", "In range"), value: ok ? p.n(d.stat.inRange) : "-", unit: "%",

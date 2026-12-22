@@ -278,7 +278,8 @@ struct RptGoals: Equatable {
 struct RptStat {
     /// very low, low, in range, high, very high (percent)
     var zones: [Double] = [0, 0, 0, 0, 0]
-    var count = 0
+    /// Number of readings. Not called count, because the formatter would turn "count > 0" into isEmpty.
+    var samples = 0
     var avg = 0.0
     var sd = 0.0
 
@@ -289,7 +290,7 @@ struct RptStat {
 
     /// Whole percentages that always add up to 100.
     var rounded: [Int] {
-        guard count > 0 else { return [0, 0, 0, 0, 0] }
+        guard samples > 0 else { return [0, 0, 0, 0, 0] }
         var out = zones.map { Int($0) }
         let rest = 100 - out.reduce(0, +)
         let order = zones.indices.sorted { zones[$0] - Double(out[$0]) > zones[$1] - Double(out[$1]) }
@@ -314,7 +315,7 @@ struct RptStat {
 
     static func make(_ values: [Double]) -> RptStat {
         var s = RptStat()
-        s.count = values.count
+        s.samples = values.count
         guard !values.isEmpty else { return s }
         let n = Double(values.count)
         s.avg = values.reduce(0, +) / n
@@ -447,9 +448,9 @@ struct RptAverage {
         micros = sums.mapValues { $0 / Double(max(1, withMicros.count)) }
     }
 
-    func goalDays(_ g: RptGoals) -> Int { days.filter { $0.stat.count > 0 && $0.stat.score(g) == 2 }.count }
-    var glucoseDays: Int { days.filter { $0.stat.count > 0 }.count }
-    var bestDay: RptDay? { days.filter { $0.stat.count > 0 }.max { $0.stat.inRange < $1.stat.inRange } }
+    func goalDays(_ g: RptGoals) -> Int { days.filter { $0.stat.samples > 0 && $0.stat.score(g) == 2 }.count }
+    var glucoseDays: Int { days.filter { $0.stat.samples > 0 }.count }
+    var bestDay: RptDay? { days.filter { $0.stat.samples > 0 }.max { $0.stat.inRange < $1.stat.inRange } }
     func events(_ kind: RptEventKind) -> Int { days.reduce(0) { $0 + $1.events.filter { $0.kind == kind }.count } }
 
     func meals(_ kind: RptMealKind) -> [(day: RptDay, meal: RptMeal)] {
