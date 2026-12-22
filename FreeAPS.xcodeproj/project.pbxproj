@@ -495,6 +495,10 @@
 		F29E5E3B2EE473F500D2CBC0 /* USDAFoodDataService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F29E5E3A2EE473F500D2CBC0 /* USDAFoodDataService.swift */; };
 		F29E5E532EE493A400D2CBC0 /* ai in Resources */ = {isa = PBXBuildFile; fileRef = F29E5E522EE4939A00D2CBC0 /* ai */; };
 		F29FC35D2E7F670000DC04FE /* CoreDataStorageGlucoseSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F29FC35C2E7F670000DC04FE /* CoreDataStorageGlucoseSaver.swift */; };
+		EEB260BCF2C22345F900D53D /* ReportArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A15819EC668EEB5CB031D0A /* ReportArchive.swift */; };
+		7C3D91A2B4E65F8091A2C3E5 /* ReportModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2C3D4 /* ReportModule.swift */; };
+		7C3D91A2B4E65F8091A2C3E6 /* ReportPDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2C3D6 /* ReportPDF.swift */; };
+		7C3D91A2B4E65F8091A2C3E7 /* ReportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2C3D7 /* ReportViews.swift */; };
 		F29FC35F2E7F6EF800DC04FE /* DateExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F29FC35E2E7F6EF800DC04FE /* DateExtensions.swift */; };
 		F2A11C1230200B0100EF9230 /* Timeout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A11C1130200B0100EF9230 /* Timeout.swift */; };
 		F2A1C00230950A0100D6581E /* AIFoodAnalysisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A1C00130950A0100D6581E /* AIFoodAnalysisTests.swift */; };
@@ -1215,6 +1219,10 @@
 		F29E5E3A2EE473F500D2CBC0 /* USDAFoodDataService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USDAFoodDataService.swift; sourceTree = "<group>"; };
 		F29E5E522EE4939A00D2CBC0 /* ai */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ai; sourceTree = "<group>"; };
 		F29FC35C2E7F670000DC04FE /* CoreDataStorageGlucoseSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreDataStorageGlucoseSaver.swift; sourceTree = "<group>"; };
+		5A15819EC668EEB5CB031D0A /* ReportArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportArchive.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2C3D4 /* ReportModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportModule.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2C3D6 /* ReportPDF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportPDF.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2C3D7 /* ReportViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportViews.swift; sourceTree = "<group>"; };
 		F29FC35E2E7F6EF800DC04FE /* DateExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateExtensions.swift; sourceTree = "<group>"; };
 		F2A11C1130200B0100EF9230 /* Timeout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timeout.swift; sourceTree = "<group>"; };
 		F2A1C00130950A0100D6581E /* AIFoodAnalysisTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIFoodAnalysisTests.swift; sourceTree = "<group>"; };
@@ -2274,6 +2282,10 @@
 				198CED9C2B2E62940073032D /* OverrideStorage.swift */,
 				1982F7DA2BA6509D00EAFADE /* PumpStorage.swift */,
 				F29FC35C2E7F670000DC04FE /* CoreDataStorageGlucoseSaver.swift */,
+				5A15819EC668EEB5CB031D0A /* ReportArchive.swift */,
+				7C3D91A2B4E65F8091A2C3D4 /* ReportModule.swift */,
+				7C3D91A2B4E65F8091A2C3D6 /* ReportPDF.swift */,
+				7C3D91A2B4E65F8091A2C3D7 /* ReportViews.swift */,
 			);
 			path = Storage;
 			sourceTree = "<group>";
@@ -3766,6 +3778,10 @@
 				5075C1608E6249A51495C422 /* TargetsEditorProvider.swift in Sources */,
 				E13B7DAB2A435F57066AF02E /* TargetsEditorStateModel.swift in Sources */,
 				F29FC35D2E7F670000DC04FE /* CoreDataStorageGlucoseSaver.swift in Sources */,
+				EEB260BCF2C22345F900D53D /* ReportArchive.swift in Sources */,
+				7C3D91A2B4E65F8091A2C3E5 /* ReportModule.swift in Sources */,
+				7C3D91A2B4E65F8091A2C3E6 /* ReportPDF.swift in Sources */,
+				7C3D91A2B4E65F8091A2C3E7 /* ReportViews.swift in Sources */,
 				19DC678129CA676A00FD9EC4 /* OverrideProfilesProvider.swift in Sources */,
 				F2DCBC562F0B30A2005D713E /* ViewExtensions.swift in Sources */,
 				1948C0662D35A8350032B6A2 /* AutoISFHistoryView.swift in Sources */,
