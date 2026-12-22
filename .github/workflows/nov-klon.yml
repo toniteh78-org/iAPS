@@ -1,0 +1,42 @@
+name: nov-klon
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: report
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT }}
+      - name: Make the branch from the package
+        run: |
+          set -euo pipefail
+          test -f iaps-paket.zip
+          rm -rf /tmp/paket && mkdir /tmp/paket
+          unzip -q iaps-paket.zip -d /tmp/paket
+          BASE=$(sed -n 's/^BASE=//p' /tmp/paket/INFO)
+          BRANCH=$(sed -n 's/^BRANCH=//p' /tmp/paket/INFO)
+          TITLE=$(sed -n 's/^TITLE=//p' /tmp/paket/INFO)
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BRANCH" =~ ^report-[0-9a-z-]+$ ]]
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            echo "Updating $BRANCH"
+            git fetch -q origin "$BRANCH"
+            git checkout -q -B "$BRANCH" FETCH_HEAD
+          else
+            echo "New branch $BRANCH from iAPS $BASE"
+            git fetch -q https://github.com/Artificial-Pancreas/iAPS.git dev
+            git checkout -q -B "$BRANCH" "$BASE"
+          fi
+          sha256sum -c /tmp/paket/EXPECTED.sha256
+          cp -r /tmp/paket/files/. .
+          git config user.name "report-bot"
+          git config user.email "report-bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "$TITLE"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          echo "## OK: $BRANCH is ready" >> "$GITHUB_STEP_SUMMARY"
