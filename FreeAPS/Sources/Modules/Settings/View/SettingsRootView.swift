@@ -90,6 +90,7 @@ extension Settings {
 
                     Section {
                         Text("App Icons").navigationLink(to: .iconConfig, from: self)
+                        NavigationLink(destination: RptRootView(resolver: resolver)) { Text("Report") }
                         Text("Auto ISF").navigationLink(to: .autoISF, from: self)
                         Text("Bolus Calculator").navigationLink(to: .bolusCalculatorConfig, from: self)
                         Text("Calendar").navigationLink(to: .calendar, from: self)

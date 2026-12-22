@@ -3,13 +3,13 @@ import Swinject
 
 /// Report archive, stage 1. Read-only listener.
 ///
-/// It only receives copies of data that iAPS has ALREADY stored (glucose, pump history, carbs)
+/// It only receives copies of data that iAPS has ALREADY stored (glucose, pump history, carbs, temp targets)
 /// and appends them to its own files in Documents/ReportArchive. It never writes to an iAPS
 /// storage, never touches Core Data and never calls the algorithm. Every failure is swallowed,
 /// so the archive can not influence dosing.
 ///
 /// Files: one JSON line per record, one file per kind and month, e.g. glucose-2026-12.jsonl
-final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserver {
+final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserver, TempTargetsObserver {
     /// Strong reference: the broadcaster keeps observers weakly.
     private(set) static var shared: ReportArchive?
 
@@ -41,6 +41,7 @@ final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserve
             broadcaster.register(NewGlucoseObserver.self, observer: self)
             broadcaster.register(PumpHistoryObserver.self, observer: self)
             broadcaster.register(CarbsObserver.self, observer: self)
+            broadcaster.register(TempTargetsObserver.self, observer: self)
         }
     }
 
@@ -52,7 +53,11 @@ final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserve
     }
 
     func pumpHistoryDidUpdate(_ events: [PumpHistoryEvent]) {
-        let records = events.map { (id: $0.id, date: $0.timestamp, item: $0) }
+        // A bolus that was stopped is stored again with the corrected amount, so the amount is part of the key.
+        let records = events.map { event -> (id: String, date: Date, item: PumpHistoryEvent) in
+            let id = event.amount.map { "\(event.id)#\($0)" } ?? event.id
+            return (id: id, date: event.timestamp, item: event)
+        }
         archive(records, kind: "pump")
     }
 
@@ -62,6 +67,14 @@ final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserve
             return (id: id, date: entry.createdAt, item: entry)
         }
         archive(records, kind: "carbs")
+    }
+
+    func tempTargetsDidUpdate(_ targets: [TempTarget]) {
+        let records = targets.map { target -> (id: String, date: Date, item: TempTarget) in
+            let id = "\(Int(target.createdAt.timeIntervalSince1970))-\(target.duration)"
+            return (id: id, date: target.createdAt, item: target)
+        }
+        archive(records, kind: "targets")
     }
 
     // MARK: - Writing
