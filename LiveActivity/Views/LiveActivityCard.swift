@@ -196,8 +196,6 @@ struct LiveActivityCard: View {
 
     private func footer(_ curve: GlucoseCurve, old: Bool) -> some View {
         HStack {
-            Text(curve.start, format: .dateTime.hour().minute())
-                .foregroundStyle(LiveActivityPalette.label)
             Spacer()
             eventual(old: old)
         }
@@ -228,7 +226,6 @@ struct GlucoseCurve {
     static let past: TimeInterval = 3 * 60 * 60
     static let ahead: TimeInterval = 90 * 60
 
-    let start: Date
     let nowFraction: CGFloat
     let lines: [Line]
     let dots: [CGPoint]
@@ -260,7 +257,6 @@ struct GlucoseCurve {
             CGPoint(x: CGFloat(point.0.timeIntervalSince(start) / length), y: y(Double(point.1)))
         }
 
-        self.start = start
         nowFraction = CGFloat(Self.past / length)
         lines = zip(points, points.dropFirst()).enumerated().compactMap { index, pair in
             // a missing reading leaves a gap

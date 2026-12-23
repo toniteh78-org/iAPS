@@ -10,7 +10,6 @@ struct LoopView: View {
     @Binding var suggestion: Suggestion?
     @Binding var enactedSuggestion: Suggestion?
     @Binding var closedLoop: Bool
-    @Binding var timerDate: Date
     @Binding var isLooping: Bool
     @Binding var lastLoopDate: Date
     @Binding var manualTempBasal: Bool
@@ -24,8 +23,18 @@ struct LoopView: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.sizeCategory) private var fontSize
 
+    /// The view has its own clock. A date from the state stands still in the background while loops go on,
+    /// and the minutes became negative.
     var body: some View {
-        VStack(spacing: 2) {
+        TimelineView(.periodic(from: .now, by: 5)) { timeline in
+            content(now: max(timeline.date, lastLoopDate))
+        }
+    }
+
+    private func content(now: Date) -> some View {
+        let minutesAgo = self.minutesAgo(now)
+
+        return VStack(spacing: 2) {
             let multiplyForLargeFonts = fontSize > .extraLarge ? 1.1 : 1
 
             HStack(spacing: 0) {
@@ -35,7 +44,7 @@ struct LoopView: View {
             .foregroundStyle(.secondary.opacity(0.7))
             .carvingOrRelief(carve: colorScheme == .light)
 
-            LoopEllipse(stroke: color)
+            LoopEllipse(stroke: color(now))
                 .frame(width: minutesAgo > 9 ? 50 * multiplyForLargeFonts : 50 * multiplyForLargeFonts, height: 27)
                 .overlay {
                     HStack {
@@ -64,19 +73,19 @@ struct LoopView: View {
         }
     }
 
-    private var minutesAgo: Int {
-        let minAgo = Int((timerDate.timeIntervalSince(lastLoopDate) - Config.lag) / 60) + 1
+    private func minutesAgo(_ now: Date) -> Int {
+        let minAgo = Int((now.timeIntervalSince(lastLoopDate) - Config.lag) / 60) + 1
         return minAgo
     }
 
-    private var color: Color {
+    private func color(_ now: Date) -> Color {
         guard actualSuggestion?.timestamp != nil else {
             return .loopGray
         }
         guard manualTempBasal == false else {
             return .loopManualTemp
         }
-        let delta = timerDate.timeIntervalSince(lastLoopDate) - Config.lag
+        let delta = now.timeIntervalSince(lastLoopDate) - Config.lag
 
         if delta <= 8.minutes.timeInterval {
             guard actualSuggestion?.deliverAt != nil else {

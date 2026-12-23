@@ -142,8 +142,7 @@ extension Home {
                 displayDelta: $state.displayDelta,
                 scrolling: $displayGlucose, displaySAGE: $state.displaySAGE,
                 displayExpiration: $state.displayExpiration,
-                sensordays: $state.sensorDays,
-                timerDate: $state.data.timerDate
+                sensordays: $state.sensorDays
             )
             .onTapGesture {
                 if state.alarm == nil {
@@ -185,7 +184,6 @@ extension Home {
                 suggestion: $state.data.suggestion,
                 enactedSuggestion: $state.enactedSuggestion,
                 closedLoop: $state.closedLoop,
-                timerDate: $state.data.timerDate,
                 isLooping: $state.isLooping,
                 lastLoopDate: $state.lastLoopDate,
                 manualTempBasal: $state.manualTempBasal
