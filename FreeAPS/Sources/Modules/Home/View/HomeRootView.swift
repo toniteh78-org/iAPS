@@ -10,28 +10,25 @@ extension Home {
         let resolver: Resolver
 
         @StateObject var state: StateModel
-        @State var isStatusPopupPresented = false
         @State var showCancelAlert = false
         @State var showCancelTTAlert = false
         @State var showExpirationAlert = false
         @State var triggerUpdate = false
-        @State var display = false
-        @State var displayGlucose = false
         @State var animateLoop = Date.distantPast
         @State var animateTIR = Date.distantPast
         @State var showBolusActiveAlert = false
         @State var displayAutoHistory = false
         @State var displayDynamicHistory = false
-        @State var displayAllNutrients = false
-
-        let buttonFont = Font.custom("TimeButtonFont", size: 14)
-        let viewPadding: CGFloat = 5
+        /// 0: the top is seen, 1: the glucose is scrolled away, 2: the bolus card too
+        @State private var scrollZone = 0
 
         @Environment(\.managedObjectContext) var moc
         @Environment(\.sizeCategory) private var fontSize
         @Environment(\.colorScheme) var colorScheme
         @Environment(\.usesBottomBar) private var usesBottomBar
-        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+        @Environment(\.appPalette) private var palette
+
+        private var theme: AppTheme { AppTheme(palette, colorScheme) }
 
         @FetchRequest(
             entity: Override.entity(),
@@ -78,38 +75,6 @@ extension Home {
             return formatter
         }()
 
-        private let fetchedTargetFormatterMmol: NumberFormatter = {
-            let formatter = NumberFormatter()
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 1
-            return formatter
-        }()
-
-        private let fetchedTargetFormatterMgdl: NumberFormatter = {
-            let formatter = NumberFormatter()
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 0
-            return formatter
-        }()
-
-        private var fetchedTargetFormatter: NumberFormatter {
-            state.data.units == .mmolL ? fetchedTargetFormatterMmol : fetchedTargetFormatterMgdl
-        }
-
-        private let targetFormatter: NumberFormatter = {
-            let formatter = NumberFormatter()
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 1
-            return formatter
-        }()
-
-        private let tirFormatter: NumberFormatter = {
-            let formatter = NumberFormatter()
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 0
-            return formatter
-        }()
-
         private let dateFormatter: DateFormatter = {
             let dateFormatter = DateFormatter()
             dateFormatter.timeStyle = .short
@@ -130,70 +95,150 @@ extension Home {
             _state = StateObject(wrappedValue: StateModel(resolver: resolver))
         }
 
-        var glucoseView: some View {
-            CurrentGlucoseView(
-                recentGlucose: $state.recentGlucose,
-                delta: $state.glucoseDelta,
-                units: $state.data.units,
-                alarm: $state.alarm,
-                lowGlucose: $state.data.lowGlucose,
-                highGlucose: $state.data.highGlucose,
-                alwaysUseColors: $state.alwaysUseColors,
-                displayDelta: $state.displayDelta,
-                scrolling: $displayGlucose, displaySAGE: $state.displaySAGE,
-                displayExpiration: $state.displayExpiration,
-                sensordays: $state.sensorDays
+        private var glucose: HomeGlucose {
+            HomeGlucose(
+                reading: state.recentGlucose,
+                delta: state.glucoseDelta,
+                units: state.data.units,
+                low: state.data.lowGlucose,
+                high: state.data.highGlucose,
+                alarm: state.alarm,
+                alwaysUseColors: state.alwaysUseColors,
+                displayDelta: state.displayDelta
             )
-            .onTapGesture {
-                if state.alarm == nil {
-                    state.openCGM()
-                } else {
-                    state.showModal(for: .snooze)
+        }
+
+        private func heavyImpact() {
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        }
+
+        /// Tap: the sensor, or the snooze while an alarm is on. Long press: the other one.
+        private func glucoseGestures<Content: View>(_ content: Content) -> some View {
+            content
+                .onTapGesture {
+                    if state.alarm == nil {
+                        state.openCGM()
+                    } else {
+                        state.showModal(for: .snooze)
+                    }
+                }
+                .onLongPressGesture {
+                    heavyImpact()
+                    if state.alarm == nil {
+                        state.showModal(for: .snooze)
+                    } else {
+                        state.openCGM()
+                    }
+                }
+                .accessibilityAddTraits(.isButton)
+        }
+
+        /// Tap: the status. Long press: run a loop.
+        private func loopGestures<Content: View>(_ content: Content) -> some View {
+            content
+                .onTapGesture { state.isStatusPopupPresented.toggle() }
+                .onLongPressGesture {
+                    heavyImpact()
+                    state.runLoop()
+                }
+                .accessibilityAddTraits(.isButton)
+        }
+
+        private var loopStatus: some View {
+            HomeLoopStatus(
+                suggestion: state.data.suggestion,
+                enactedSuggestion: state.enactedSuggestion,
+                closedLoop: state.closedLoop,
+                isLooping: state.isLooping,
+                lastLoopDate: state.lastLoopDate,
+                manualTempBasal: state.manualTempBasal
+            )
+        }
+
+        private var header: some View {
+            ZStack(alignment: .top) {
+                glucoseGestures(HomeDrop(glucose: glucose))
+                    .padding(.top, 6)
+
+                if let delta = glucose.deltaText {
+                    Text(delta)
+                        .font(.system(size: 19, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.secondary)
+                        .offset(x: 84, y: 50)
+                }
+
+                HStack(alignment: .top) {
+                    loopGestures(
+                        loopStatus
+                            .padding(.horizontal, 14)
+                            .frame(minWidth: 76, minHeight: 38)
+                            .glassCapsule()
+                            .contentShape(Capsule())
+                    )
+                    Spacer()
+                    if state.displaySAGE || state.displayExpiration, let start = state.recentGlucose?.sessionStartDate {
+                        glucoseGestures(
+                            HomeSensorPill(
+                                start: start,
+                                sensorDays: state.sensorDays,
+                                displayExpiration: state.displayExpiration
+                            )
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 38)
+                            .glassCapsule()
+                            .contentShape(Capsule())
+                        )
+                    }
                 }
             }
-            .onLongPressGesture {
-                let impactHeavy = UIImpactFeedbackGenerator(style: .heavy)
-                impactHeavy.impactOccurred()
-                if state.alarm == nil {
-                    state.showModal(for: .snooze)
-                } else {
-                    state.openCGM()
-                }
+            .frame(maxWidth: .infinity, minHeight: 120, alignment: .top)
+        }
+
+        private var tiles: some View {
+            HStack(spacing: 8) {
+                let cob = state.data.suggestion?.cob
+                let iob = state.data.iob
+                HomeTile(
+                    title: NSLocalizedString("Carbs", comment: ""),
+                    value: cob.map { HomeFormat.text($0, HomeFormat.whole) } ?? "?",
+                    unit: NSLocalizedString(" g", comment: "gram of carbs").trimmingCharacters(in: .whitespaces),
+                    fraction: part(cob ?? 0, of: state.maxCOB),
+                    color: theme.carbs
+                )
+                HomeTile(
+                    title: NSLocalizedString("Insulin", comment: ""),
+                    value: iob.map { HomeFormat.text($0, HomeFormat.one) } ?? "?",
+                    unit: NSLocalizedString(" U", comment: "Insulin unit").trimmingCharacters(in: .whitespaces),
+                    fraction: part(abs(iob ?? 0), of: state.maxIOB),
+                    color: (iob ?? 0) < 0 ? theme.low : theme.insulin,
+                    valueColor: (iob ?? 0) < 0 ? theme.lowText : nil
+                )
+                HomePumpTiles(
+                    reservoir: state.reservoir,
+                    battery: state.battery,
+                    pumpName: state.pumpName,
+                    expiresAt: state.pumpExpiresAtDate,
+                    timeZone: state.timeZone,
+                    hideBadge: state.settingsManager.settings.hideInsulinBadge,
+                    needsConnection: needsConnection
+                )
+                .onTapGesture { openPump() }
             }
         }
 
-        var pumpView: some View {
-            PumpView(
-                reservoir: $state.reservoir,
-                battery: $state.battery,
-                name: $state.pumpName,
-                expiresAtDate: $state.pumpExpiresAtDate,
-                timerDate: $state.data.timerDate, timeZone: $state.timeZone,
-                state: state
-            )
-            .onTapGesture {
-                if state.pumpDisplayState != nil {
-                    state.setupPump = true
-                }
-            }
-            .offset(y: 2)
+        private func part(_ value: Decimal, of whole: Decimal) -> Double {
+            Double(truncating: value as NSNumber) / max(Double(truncating: whole as NSNumber), 1)
         }
 
-        var loopView: some View {
-            LoopView(
-                suggestion: $state.data.suggestion,
-                enactedSuggestion: $state.enactedSuggestion,
-                closedLoop: $state.closedLoop,
-                isLooping: $state.isLooping,
-                lastLoopDate: $state.lastLoopDate,
-                manualTempBasal: $state.manualTempBasal
-            )
-            .onTapGesture {
-                state.isStatusPopupPresented.toggle()
-            }.onLongPressGesture {
-                let impactHeavy = UIImpactFeedbackGenerator(style: .heavy)
-                impactHeavy.impactOccurred()
-                state.runLoop()
+        private var needsConnection: Bool {
+            guard let pumpManager = state.deviceDataManager.pumpManager else { return false }
+            return !pumpManager.isOnboarded
+        }
+
+        private func openPump() {
+            if state.pumpDisplayState != nil {
+                state.setupPump = true
             }
         }
 
@@ -210,66 +255,160 @@ extension Home {
                     comment: "Manual Temp basal"
                 )
             }
-            return rateString + " " + NSLocalizedString(" U/hr", comment: "Unit per hour with space") + manualBasalString
+            return rateString + NSLocalizedString(" U/hr", comment: "Unit per hour with space") + manualBasalString
         }
 
-        var tempTargetString: String? {
-            state.tempTarget?.displayNameWithEndTime
+        private var eventualText: String {
+            guard let eventual = state.eventualBG else { return "?" }
+            return state.data.units == .mmolL ?
+                HomeFormat.text(eventual.asMmolL, HomeFormat.one) : "\(eventual)"
         }
 
-        var info: some View {
+        /// One line under the tiles: the running bolus, a pump which does not work, or basal and expected glucose.
+        @ViewBuilder private var statusRow: some View {
+            if let progress = state.bolusProgress, let amount = state.bolusAmount {
+                HomeBolusCard(progress: progress, amount: amount) { state.cancelBolus() }
+            } else if needsConnection || state.pumpSuspended {
+                problemRow
+            } else {
+                infoRow
+            }
+        }
+
+        private var problemRow: some View {
             HStack(spacing: 10) {
-                ZStack {
-                    HStack {
-                        if state.pumpSuspended {
-                            Text("Pump suspended")
-                                .font(.extraSmall).bold().foregroundColor(.loopGray)
-                        } else {
-                            Text(tempBasalString)
-                                .font(.statusFont).bold()
-                                .foregroundColor(.insulin)
-                        }
-                    }
-                }
-                .padding(.leading, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 24))
+                    .foregroundStyle(theme.low)
+                Text(needsConnection ? "Re-connect pump!" : "Pump suspended")
+                    .font(.system(size: 16.5, weight: .bold))
+                    .foregroundStyle(theme.lowText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Spacer(minLength: 6)
+                eventual
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 50)
+            .glassCard(20, tint: theme.low, strength: 0.34)
+            .contentShape(Rectangle())
+            .onTapGesture { openPump() }
+        }
 
-                if let tempTargetString = tempTargetString, !(fetchedPercent.first?.enabled ?? false) {
-                    Text(tempTargetString)
-                        .font(.buttonFont)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+        private var infoRow: some View {
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Text("Basal").font(.system(size: 13.5, weight: .medium)).foregroundStyle(theme.secondary)
+                    Text(tempBasalString).font(.system(size: 16, weight: .bold)).foregroundStyle(theme.insulinText)
+                }
+                if let chip = activeChip {
+                    Spacer(minLength: 2)
+                    chip
+                    Spacer(minLength: 2)
                 } else {
-                    profileView
+                    Spacer(minLength: 2)
+                    Text(verbatim: "÷ " + ratioText)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(theme.ratio)
+                    Spacer(minLength: 2)
                 }
+                eventual
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .glassCard(18)
+            .contentShape(Rectangle())
+            // The history of the ratio opens from the whole line, it is there also when a profile takes its place
+            .onTapGesture { openRatioHistory() }
+        }
 
-                ZStack {
-                    HStack {
-                        Text("⇢").font(.statusFont).foregroundStyle(.secondary)
+        private var ratioText: String {
+            HomeFormat.text(state.data.suggestion?.sensitivityRatio ?? 1, HomeFormat.two)
+        }
 
-                        if let eventualBG = state.eventualBG {
-                            Text(
-                                fetchedTargetFormatter.string(
-                                    from: (state.data.units == .mmolL ? eventualBG.asMmolL : Decimal(eventualBG)) as NSNumber
-                                ) ?? ""
-                            ).font(.statusFont).foregroundColor(colorScheme == .dark ? .white : .black)
-                        } else {
-                            Text("?").font(.statusFont).foregroundStyle(.secondary)
-                        }
-                        Text(state.data.units.rawValue).font(.system(size: 12)).foregroundStyle(.secondary)
+        private func openRatioHistory() {
+            if (state.autoisf && !disabled()) || enabled() {
+                displayAutoHistory.toggle()
+            } else {
+                displayDynamicHistory.toggle()
+            }
+        }
+
+        private var eventual: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("Expected").font(.system(size: 13.5, weight: .medium)).foregroundStyle(theme.secondary)
+                Text(eventualText).font(.system(size: 17.5, weight: .bold)).foregroundStyle(theme.label)
+            }
+        }
+
+        /// The active profile, or else the temporary target
+        private var activeChip: AnyView? {
+            if let override = fetchedPercent.first, override.enabled {
+                return chip(
+                    systemImage: "person.fill",
+                    text: profileText(override),
+                    combined: fetchedProfiles.contains { $0.id == override.succeeding } && override.succeeding != nil,
+                    color: theme.profile,
+                    textColor: theme.profileText
+                ) { state.showModal(for: .overrideProfilesConfig) }.asAny()
+            }
+            if let target = state.tempTarget {
+                return chip(
+                    systemImage: "target",
+                    text: target.displayNameWithEndTime,
+                    combined: false,
+                    color: theme.inRange,
+                    textColor: theme.inRangeText
+                ) { state.showModal(for: .addTempTarget) }.asAny()
+            }
+            return nil
+        }
+
+        private func chip(
+            systemImage: String,
+            text: String,
+            combined: Bool,
+            color: Color,
+            textColor: Color,
+            action: @escaping () -> Void
+        ) -> some View {
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Image(systemName: systemImage).font(.system(size: 12, weight: .semibold))
+                    Text(text).font(.system(size: 13.5, weight: .bold))
+                    if combined {
+                        Image(systemName: "person.2.fill").font(.system(size: 11))
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, 8)
+                }
+                .foregroundStyle(textColor)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .glassCapsule(tint: color, strength: 0.34)
+            }
+            .buttonStyle(.plain)
+        }
+
+        private func profileText(_ override: Override) -> String {
+            let percent = HomeFormat.text(Decimal(override.percentage), HomeFormat.whole) + "%"
+            if override.isPreset {
+                // Hypo Treatment is not actually a preset
+                guard let profile = fetchedProfiles.first(where: { $0.id == override.id }) else {
+                    return NSLocalizedString("Hypo", comment: "Short name of the hypo treatment profile")
+                }
+                if let name = profile.name, name != "EMPTY", !name.isEmpty, name != "\u{0022}\u{0022}" {
+                    return String(name.prefix(15)) + (override.percentage != 100 ? " " + percent : "")
                 }
             }
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        }
-
-        var infoPanel: some View {
-            info.frame(height: 26)
-                .background {
-                    InfoPanelBackground(colorScheme: colorScheme)
-                }
+            if override.percentage != 100 { return percent }
+            if override.smbIsOff {
+                // switched off all the time, or only in chosen hours
+                return !override.smbIsAlwaysOff ?
+                    NSLocalizedString("No ", comment: "No as in no SMBs") + "SMB" :
+                    NSLocalizedString("SMB schedule", comment: "SMBs are off in chosen hours")
+            }
+            return NSLocalizedString("Override", comment: "")
         }
 
         var mainChart: some View {
@@ -281,722 +420,145 @@ extension Home {
                 }
                 MainChartView(data: state.data, triggerUpdate: $triggerUpdate)
             }
-            .padding(.bottom, 5)
+            .contentShape(Rectangle())
             .modal(for: .dataTable, from: self)
         }
 
-        private func chart(_ geo: GeometryProxy) -> some View {
-            let ratio = 1.96
-            let ratio2 = 2.0
-            let availableHeight = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
-
-            return addColouredBackground().shadow(radius: 3, y: 3)
-                .overlay {
-                    mainChart
-                }
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: availableHeight / (fontSize < .extraExtraLarge ? ratio : ratio2))
-        }
-
-        var carbsAndInsulinView: some View {
-            HStack {
-                // A temporary ugly(?) workaround for displaying last real IOB and COB computation
-                let opacity: CGFloat = colorScheme == .dark ? 0.2 : 0.2
-                let materialOpacity: CGFloat = colorScheme == .dark ? 0.25 : 0.10
-                // Carbs on Board
-                HStack {
-                    let substance = Double(state.data.suggestion?.cob ?? 0)
-                    let max = max(Double(state.maxCOB), 1)
-                    let fraction: Double = 1 - (substance / max)
-                    let fill = CGFloat(min(Swift.max(fraction, 0.05), substance > 0 ? 0.92 : 1))
-                    TestTube(
-                        opacity: opacity,
-                        amount: fill,
-                        colourOfSubstance: .loopYellow,
-                        materialOpacity: materialOpacity
-                    )
-                    .frame(width: 12, height: 38)
-                    .offset(y: -5)
-                    HStack(spacing: 0) {
-                        if let loop = state.data.suggestion, let cob = loop.cob {
-                            Text(numberFormatter.string(from: cob as NSNumber) ?? "0")
-                                .font(.statusFont).bold()
-                            // Display last loop, unless very old
-                        } else {
-                            Text("?").font(.statusFont).bold()
-                        }
-                        Text(NSLocalizedString(" g", comment: "gram of carbs")).font(.statusFont).foregroundStyle(.secondary)
-                    }.offset(y: 5)
-                }
-                // Instead of Spacer
-                Text(" ")
-
-                // Insulin on Board
-                HStack {
-                    let substance = Double(state.data.iob ?? 0)
-                    let max = max(Double(state.maxIOB), 1)
-                    let fraction: Double = 1 - abs(substance) / max
-                    let fill = CGFloat(min(Swift.max(fraction, 0.05), 1))
-                    TestTube(
-                        opacity: opacity,
-                        amount: fill,
-                        colourOfSubstance: substance < 0 ? .red : .insulin,
-                        materialOpacity: materialOpacity
-                    )
-                    .frame(width: 12, height: 38)
-                    .offset(y: -5)
-                    HStack(spacing: 0) {
-                        if let iob = state.data.iob {
-                            Text(
-                                targetFormatter.string(from: iob as NSNumber) ?? "0"
-                            ).font(.statusFont).bold()
-                        } else {
-                            Text("?").font(.statusFont).bold()
-                        }
-                        Text(NSLocalizedString(" U", comment: "Insulin unit")).font(.statusFont).foregroundStyle(.secondary)
-                    }.offset(y: 5)
-                }
-            }.offset(x: 5, y: 5)
-        }
-
-        var preview: some View {
-            addBackground()
-                .frame(minHeight: 200)
-                .overlay {
-                    PreviewChart(
-                        readings: $state.readings,
-                        lowLimit: $state.data.lowGlucose,
-                        highLimit: $state.data.highGlucose
-                    )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 15))
-                .addShadows()
-                .padding(.horizontal, 10)
-                .blur(radius: animateTIRView ? 2 : 0)
-                .onTapGesture {
-                    timeIsNowTIR()
-                    state.showModal(for: .statistics)
-                }
-                .overlay {
-                    if animateTIRView {
-                        animation.asAny()
+        private func chartCard(_ geo: GeometryProxy) -> some View {
+            VStack(spacing: 10) {
+                GlassSegments(
+                    items: [2, 4, 6, 12, 24].map { ($0, "\($0) " + NSLocalizedString("h", comment: "abbreviation for hours")) },
+                    selection: state.hours,
+                    select: { state.hours = $0 }
+                )
+                .contextMenu {
+                    ForEach([3, 9], id: \.self) { value in
+                        Button("\(value) " + NSLocalizedString("hours", comment: "")) { state.hours = value }
                     }
+                    Button("UI/UX Settings") { state.showModal(for: .uiConfig) }
                 }
+
+                mainChart
+                    .frame(height: max(300, (geo.size.height + geo.safeAreaInsets.top) * 0.37))
+
+                ChartLegend(data: state.data)
+            }
+            .padding(12)
+            .glassCard()
         }
 
-        var infoPanelView: some View {
-            addBackground()
-                .frame(height: 30)
-                .overlay {
-                    HStack {
-                        info
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 15))
-                .addShadows()
-                .padding(.horizontal, 10)
+        private var todayCard: some View {
+            HomeTodayCard(
+                readings: state.readings,
+                low: state.data.lowGlucose,
+                high: state.data.highGlucose,
+                loops: state.loopStatistics.0,
+                loopPercent: state.loopStatistics.2
+            )
+            .blur(radius: animateTIRView ? 2 : 0)
+            .overlay { if animateTIRView { animation.asAny() } }
+            .onTapGesture {
+                timeIsNowTIR()
+                state.showModal(for: .statistics)
+            }
         }
 
-        var activeIOBView: some View {
-            addBackground()
-                .frame(minHeight: 190)
-                .overlay {
-                    ActiveIOBView(
-                        data: $state.iobData,
-                    )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 15))
-                .addShadows()
-                .padding(.horizontal, 10)
-        }
-
-        var activeCOBView: some View {
-            addBackground()
-                .frame(minHeight: 190)
-                .overlay {
-                    ActiveCOBView(data: $state.iobData)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 15))
-                .addShadows()
-                .padding(.horizontal, 10)
-        }
-
-        var insulinView: some View {
-            addBackground()
-                .frame(minHeight: 280)
-                .overlay {
-                    InsulinSummaryView(
-                        neg: $state.neg,
-                        tddChange: $state.tddChange,
-                        tddAverage: $state.tddAverage,
-                        tddYesterday: $state.tddYesterday,
-                        tdd2DaysAgo: $state.tdd2DaysAgo,
-                        tdd3DaysAgo: $state.tdd3DaysAgo,
-                        tddActualAverage: $state.tddActualAverage
-                    )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 15))
-                .addShadows()
-                .padding(.horizontal, 10)
-        }
-
-        var mealsView: some View {
-            addBackground()
-                .frame(minHeight: frameHeight)
-                .overlay {
-                    mealsSummaryView
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 15))
-                .addShadows()
-                .padding(.horizontal, 10)
-                .dynamicTypeSize(...DynamicTypeSize.medium)
-        }
-
-        var loopPreview: some View {
-            addBackground()
-                .frame(minHeight: 160)
-                .overlay {
-                    LoopsView(loopStatistics: $state.loopStatistics)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 15))
-                .addShadows()
-                .padding(.horizontal, 10)
+        private var loopsCard: some View {
+            HomeLoopsCard(statistics: state.loopStatistics)
                 .blur(radius: animateLoopView ? 2.5 : 0)
+                .overlay { if animateLoopView { animation.asAny() } }
                 .onTapGesture {
                     timeIsNowLoop()
                     state.showModal(for: .statistics)
                 }
-                .overlay {
-                    if animateLoopView {
-                        animation.asAny()
-                    }
-                }
         }
 
-        var profileView: some View {
-            HStack(spacing: 0) {
-                if let override = fetchedPercent.first {
-                    if override.enabled {
-                        let consecutiveOverrideIllustration = (override.succeeding != nil) ?
-                            illustrateCombination(override: override) : nil
-                        if override.isPreset {
-                            let profile = fetchedProfiles.first(where: { $0.id == override.id })
+        private var insulinCard: some View {
+            HomeInsulinCard(
+                negativeMinutes: state.neg,
+                comparedToYesterday: state.tddChange,
+                comparedToAverage: state.tddAverage,
+                yesterday: state.tddYesterday,
+                twoDaysAgo: state.tdd2DaysAgo,
+                threeDaysAgo: state.tdd3DaysAgo,
+                average: state.tddActualAverage
+            )
+        }
 
-                            if let currentProfile = profile {
-                                if let name = currentProfile.name, name != "EMPTY", name.nonEmpty != nil, name != "",
-                                   name != "\u{0022}\u{0022}"
-                                {
-                                    if name.count > 15 {
-                                        let shortened = name.prefix(15)
-                                        Text(shortened).font(.statusFont).foregroundStyle(.secondary)
-                                    } else {
-                                        Text(name).font(.statusFont).foregroundStyle(.secondary)
-                                    }
-
-                                    consecutiveOverrideIllustration
-                                }
-                            } else { Text("📉") } // Hypo Treatment is not actually a preset
-                        } else if override.percentage != 100 {
-                            Text((tirFormatter.string(from: override.percentage as NSNumber) ?? "") + " %").font(.statusFont)
-                                .foregroundStyle(.secondary)
-                            consecutiveOverrideIllustration
-                        } else if override.smbIsOff, !override.smbIsAlwaysOff {
-                            Text(NSLocalizedString("No ", comment: "No as in no SMBs")).font(.statusFont)
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "syringe")
-                                .font(.previewNormal).foregroundStyle(.secondary)
-                            consecutiveOverrideIllustration
-                        } else if override.smbIsOff {
-                            Image(systemName: "clock").font(.statusFont).foregroundStyle(.secondary)
-                            Image(systemName: "syringe")
-                                .font(.previewNormal).foregroundStyle(.secondary)
-                            consecutiveOverrideIllustration
-                        } else {
-                            Text("Override").font(.statusFont).foregroundStyle(.secondary)
-                            consecutiveOverrideIllustration
-                        }
-                    }
-                }
+        private var mealsCard: some View {
+            HomeMealsCard(
+                meals: state.mealData,
+                individual: state.individual,
+                interval: state.selectedMealInterval
+            ) { interval in
+                state.selectedMealInterval = interval
+                state.setupMeals()
             }
         }
 
-        private func illustrateCombination(override: Override) -> some View {
-            fetchedProfiles.first(where: { $0.id == override.succeeding }) != nil ?
-                Image(systemName: "person.2.fill").symbolRenderingMode(.palette).foregroundStyle(.blue, .purple)
-                .padding(.horizontal, 2) :
-                nil
-        }
+        /// The small header, when the large one is scrolled away. A running bolus can always be stopped.
+        @ViewBuilder private var pinnedHeader: some View {
+            let bolusIsPinned = scrollZone > 1 && state.bolusProgress != nil && state.bolusAmount != nil
+            let glucoseIsPinned = scrollZone > 0 && !state.skipGlucoseChart
 
-        func bolusProgressView(progress: Decimal, amount: Decimal) -> some View {
-            ZStack {
-                VStack {
-                    HStack {
-                        let bolused = targetFormatter.string(from: (amount * progress) as NSNumber) ?? ""
-                        Text("Bolusing")
-                        Text(
-                            bolused + " " + NSLocalizedString("of", comment: "") + " " + amount
-                                .formatted() + NSLocalizedString(" U", comment: "")
-                        )
-                    }.frame(width: 250, height: 25).font(.bolusProgressBarFont)
-                    HStack(alignment: .bottom, spacing: 5) {
-                        ProgressView(value: Double(progress)).progressViewStyle(BolusProgressViewStyle())
-                            .overlay {
-                                Image(systemName: "pause.fill")
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, .blue)
-                                    .font(.bolusProgressStopFont)
-                            }
-                    }
-                    .onTapGesture { state.cancelBolus() }
+            if bolusIsPinned || glucoseIsPinned {
+                VStack(spacing: 8) {
+                    if glucoseIsPinned { smallHeader }
+                    if bolusIsPinned { statusRow }
                 }
-                .dynamicTypeSize(...DynamicTypeSize.large)
+                .padding(.horizontal, 16)
+                .padding(.top, 2)
                 .padding(.bottom, 8)
-            }
-        }
-
-        @ViewBuilder private func headerView(_ geo: GeometryProxy) -> some View {
-            let height: CGFloat = (displayGlucose ? 140 : 210)
-            addHeaderBackground()
-                .frame(
-                    height: fontSize < .extraExtraLarge ? height + geo.safeAreaInsets.top : height + 10 + geo
-                        .safeAreaInsets.top
-                )
-                .overlay {
-                    VStack {
-                        ZStack {
-                            if !displayGlucose {
-                                glucoseView.frame(maxHeight: .infinity, alignment: .center)
-                                    .offset(y: isIphoneDuoScreen(for: geo) ? 5 : -5)
-                                loopView
-                                    .frame(
-                                        maxWidth: .infinity,
-                                        maxHeight: .infinity,
-                                        alignment: .topLeading
-                                    )
-                                    .padding(20)
-                                    .offset(x: 5, y: isIphoneDuoScreen(for: geo) ? 10 : -10)
-                            }
-                            if displayGlucose {
-                                glucoseView.frame(maxHeight: .infinity, alignment: .center)
-                                    .offset(y: isIphoneDuoScreen(for: geo) ? 0 : -10)
-                            } else {
-                                HStack {
-                                    carbsAndInsulinView
-                                        .frame(maxHeight: .infinity, alignment: .bottom)
-                                    // Spacer()
-                                    pumpView
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                                }
-                                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 5)
-                            }
-                        }
-
-                        if displayGlucose {
-                            glucosePreview
-                        } else {
-                            infoPanelView
-                        }
-
-                        Divider()
-                    }
-                    .padding(.top, geo.safeAreaInsets.top)
+                .frame(maxWidth: .infinity)
+                .background {
+                    LinearGradient(
+                        stops: [
+                            .init(color: theme.page, location: 0),
+                            .init(color: theme.page.opacity(0.92), location: 0.75),
+                            .init(color: theme.page.opacity(0), location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea(edges: .top)
                 }
+                .transition(.opacity)
+            }
         }
 
-        var glucosePreview: some View {
-            let data = state.data.glucose
-            let minimum = data.compactMap(\.glucose).min() ?? 0
-            let minimumRange = Double(minimum) * 0.8
-            let maximum = Double(data.compactMap(\.glucose).max() ?? 0) * 1.1
-
-            let high = state.data.highGlucose
-            let low = state.data.lowGlucose
-            let veryHigh = 198
-
-            return Chart(data) {
-                PointMark(
-                    x: .value("Time", $0.dateString),
-                    y: .value("Glucose", Double($0.glucose ?? 0) * (state.data.units == .mmolL ? 0.0555 : 1.0))
-                )
-                .foregroundStyle(
-                    (($0.glucose ?? 0) > veryHigh || Decimal($0.glucose ?? 0) < low) ? Color(.red) : Decimal($0.glucose ?? 0) >
-                        high ? Color(.yellow) : Color(.darkGreen)
-                )
-                .symbolSize(5)
-            }
-            .chartXAxis(.hidden)
-            .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 3))
-            }
-            .chartYScale(
-                domain: minimumRange * (state.data.units == .mmolL ? 0.0555 : 1.0) ... maximum *
-                    (state.data.units == .mmolL ? 0.0555 : 1.0)
-            )
-            .chartXScale(
-                domain: Date.now.addingTimeInterval(-1.days.timeInterval) ... Date.now
-            )
-            .frame(height: 50)
-            .padding(.leading, 30)
-            .padding(.trailing, 32)
-            .padding(.top, 15)
-            .dynamicTypeSize(DynamicTypeSize.medium ... DynamicTypeSize.large)
-        }
-
-        var timeSetting: some View {
-            let hourLabel = "\(state.hours) " + NSLocalizedString("hours", comment: "") + "   "
-
-            return Menu(hourLabel) {
-                ForEach([3, 6, 9, 12, 24], id: \.self) { value in
-                    let label = "\(value) " + NSLocalizedString("hours", comment: "")
-                    Button(label, action: { state.hours = value })
-                }
-
-                Button("UI/UX Settings", action: {
-                    state.showModal(for: .uiConfig)
-                })
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.primary)
-            .font(.timeSettingFont)
-            .padding(.vertical, 15)
-            .background(TimeEllipse(characters: hourLabel.count))
-        }
-
-        private var isfView: some View {
+        private var smallHeader: some View {
             ZStack {
-                HStack(spacing: 4) {
-                    Image(systemName: "divide")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.teal)
-
-                    Text(String(describing: state.data.suggestion?.sensitivityRatio ?? 1))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1) // maximum 1 row
-                        .fixedSize(horizontal: true, vertical: false) // Prevent wrapping
-                }
-                .font(.timeSettingFont)
-                .background(TimeEllipse(characters: 10))
-                .onTapGesture {
-                    if (state.autoisf && !disabled()) || enabled() {
-                        displayAutoHistory.toggle()
-                    } else {
-                        displayDynamicHistory.toggle()
-                    }
-                }
-            }
-            .offset(x: 130)
-        }
-
-        private var mealIntervalPicker: some View {
-            HStack(spacing: 10) {
-                ForEach([DateFilter.today, DateFilter.day, DateFilter.week, DateFilter.month]) { interval in
-                    Button {
-                        state.selectedMealInterval = interval
-                        state.setupMeals()
-                    } label: {
-                        Text(NSLocalizedString(interval.title, comment: "Interval"))
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(
-                                state.selectedMealInterval == interval
-                                    ? Color.secondary
-                                    : Color.gray.opacity(0.15)
-                            )
-                            .foregroundStyle(
-                                state.selectedMealInterval == interval
-                                    ? .white
-                                    : .primary
-                            )
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-
-        private var mealsSummaryView: some View {
-            VStack {
-                Text("Meals")
-                    .font(.previewHeadline)
-                    .padding(.top, 20)
-                    .padding(.bottom, 15)
-
-                mealIntervalPicker
-                    .padding(.bottom, 10)
-
-                servingsView
-                    .padding(.horizontal, 23)
-
-                caloriesView
-                    .padding(.horizontal, 23)
-
-                carbNutrientsView
-                    .padding(.horizontal, 23)
-                    .padding(.bottom, (savedMicronutrients.isEmpty && !otherMacros) ? 10 : 0)
-
-                if !(savedMicronutrients.isEmpty && !otherMacros) {
-                    micronutrientToggle
-
-                    if displayAllNutrients {
-                        micronutrientsAndMoreView
-                            .padding(.horizontal, 23)
-                            .background(Color(.systemGray5))
-                    }
-                }
-            }
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        }
-
-        private var micronutrientToggle: some View {
-            Button {
-                displayAllNutrients.toggle()
-            } label: {
-                Label(
-                    micronutrientTitle(),
-                    systemImage: "pills.fill"
-                )
-                .font(.caption.weight(.semibold))
-                .labelStyle(.titleAndIcon)
-                .padding(.vertical, 10)
-                .padding(.leading, 20)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .buttonStyle(.borderless)
-            .foregroundStyle(.blue)
-            .padding(.bottom, !displayAllNutrients ? 20 : 10)
-        }
-
-        private var caloriesView: some View {
-            HStack {
-                Text("Kilo Calories")
-                Spacer()
-                Text(
-                    tirFormatter.string(
-                        from: displayedCalories as NSNumber
-                    ) ?? ""
-                )
-            }
-            .foregroundStyle(.secondary)
-        }
-
-        private var servingsView: some View {
-            HStack {
-                Text("Servings")
-                Spacer()
-                Text(
-                    tirFormatter.string(
-                        from: displayedServings as NSNumber
-                    ) ?? ""
-                )
-            }
-            .foregroundStyle(.secondary)
-        }
-
-        private var carbNutrientsView: some View {
-            HStack {
-                Text("Carbs")
-                Spacer()
-                Text(
-                    tirFormatter.string(
-                        from: displayedCarbs as NSNumber
-                    ) ?? ""
-                )
-            }
-            .foregroundStyle(.secondary)
-        }
-
-        private var otherMacroNutrientsView: some View {
-            VStack {
-                if state.mealData.fat > 0 {
-                    micronutrientRow(
-                        "Fat",
-                        value: displayedFat,
-                        unit: "g",
-                        formatter: tirFormatter
-                    )
-                }
-
-                if state.mealData.protein > 0 {
-                    micronutrientRow(
-                        "Protein",
-                        value: displayedProtein,
-                        unit: "g",
-                        progress: MicronutrientProgress.progress(
-                            nutrient: .protein,
-                            amount: NSDecimalNumber(decimal: displayedProtein).doubleValue,
-                            age: state.individual.age,
-                            sex: state.individual.sex
-                        ),
-                        formatter: tirFormatter
-                    )
-                }
-
-                if state.mealData.fiber > 0 {
-                    micronutrientRow(
-                        "Fiber",
-                        value: displayedFiber,
-                        unit: "g",
-                        progress: MicronutrientProgress.progress(
-                            nutrient: .fiber,
-                            amount: NSDecimalNumber(decimal: displayedFiber).doubleValue,
-                            age: state.individual.age,
-                            sex: state.individual.sex
-                        ),
-                        formatter: tirFormatter
-                    )
-                }
-            }
-            .foregroundStyle(.secondary)
-            .font(.callout)
-        }
-
-        private var micronutrientsAndMoreView: some View {
-            VStack(spacing: 4) {
-                otherMacroNutrientsView
-                    .padding(.bottom, otherMacros ? 10 : 0)
-
-                ForEach(savedMicronutrients, id: \.nutrient) { item in
-                    let value = state.mealData.averaged(item.amount)
-
-                    micronutrientRow(
-                        item.nutrient.displayName,
-                        value: value,
-                        unit: item.nutrient.unit,
-                        progress: MicronutrientProgress.progress(
-                            nutrient: item.nutrient,
-                            amount: NSDecimalNumber(decimal: value).doubleValue,
-                            age: state.individual.age,
-                            sex: state.individual.sex
-                        ),
-                        formatter: targetFormatter
-                    )
-                }
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.top, 10)
-            .padding(.bottom, 30)
-        }
-
-        private func micronutrientRow(
-            _ title: String,
-            value: Decimal,
-            unit: String,
-            progress: NutrientProgress? = nil,
-            formatter: NumberFormatter
-        ) -> some View {
-            VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(NSLocalizedString(title, comment: ""))
-
+                    loopGestures(loopStatus.frame(minHeight: 50).contentShape(Rectangle()))
                     Spacer()
-
-                    if let progress {
-                        Text("\(Int(progress.percent.rounded())) %")
-                            .foregroundStyle(progress.color)
+                    Text(verbatim: iobAndCob)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(theme.label)
+                }
+                glucoseGestures(
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(glucose.text)
+                            .font(.system(size: 27, weight: .bold))
+                            .foregroundStyle(glucose.color(theme))
+                        if let delta = glucose.deltaText {
+                            Text(delta).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.secondary)
+                        }
                     }
-
-                    Text(formatter.string(from: NSDecimalNumber(decimal: value)) ?? "")
-
-                    Text(NSLocalizedString(unit, comment: ""))
-                }
-
-                if let progress {
-                    NutrientProgressBar(progress: progress)
-                }
+                    .monospacedDigit()
+                    .frame(minHeight: 50)
+                    .contentShape(Rectangle())
+                )
             }
+            .lineLimit(1)
+            .padding(.horizontal, 18)
+            .glassCard(25, tint: theme.dark ? nil : .white, strength: 0.7)
         }
 
-        private var otherMacros: Bool {
-            state.mealData.fat > 0 || state.mealData.protein > 0 || state.mealData.fiber > 0
-        }
-
-        private func countOtherMacros() -> Int {
-            var total = 0
-            total += state.mealData.fat > 0 ? 1 : 0
-            total += state.mealData.protein > 0 ? 1 : 0
-            total += state.mealData.fiber > 0 ? 1 : 0
-            return total
-        }
-
-        private var nutrientsCount: Int {
-            state.mealData.micronutrients.count + countOtherMacros()
-        }
-
-        private func micronutrientTitle() -> String {
-            let count = state.mealData.additionalNutrients + countOtherMacros()
-
-            guard count > 0 else {
-                return String.empty
-            }
-
-            guard count > 1 else {
-                return "\(count) " + NSLocalizedString("more nutrient", comment: "")
-            }
-
-            return "\(count) " + NSLocalizedString("more nutrients", comment: "")
-        }
-
-        /// Currently constant. The Average Day Title
-        private var intervalTitle: String { "Day" }
-
-        private var displayedServings: Decimal {
-            state.mealData.averaged(state.mealData.servings)
-        }
-
-        private var displayedCarbs: Decimal {
-            state.mealData.averaged(state.mealData.carbs)
-        }
-
-        private var displayedFat: Decimal {
-            state.mealData.averaged(state.mealData.fat)
-        }
-
-        private var displayedProtein: Decimal {
-            state.mealData.averaged(state.mealData.protein)
-        }
-
-        private var displayedFiber: Decimal {
-            state.mealData.averaged(state.mealData.fiber)
-        }
-
-        private var displayedCalories: Decimal {
-            state.mealData.averaged(state.mealData.kcal)
-        }
-
-        private var savedMicronutrients: [(nutrient: MicroNutrient, amount: Decimal)] {
-            state.mealData.micronutrients
-                .filter { $0.value > 0 }
-                .sorted {
-                    MicronutrientProgress.progress(
-                        nutrient: $0.key,
-                        amount: NSDecimalNumber(decimal: $0.value).doubleValue,
-                        age: state.individual.age,
-                        sex: state.individual.sex
-                    ).percent
-                        >
-                        MicronutrientProgress.progress(
-                            nutrient: $1.key,
-                            amount: NSDecimalNumber(decimal: $1.value).doubleValue,
-                            age: state.individual.age,
-                            sex: state.individual.sex
-                        ).percent
-                }
-                .map { ($0.key, $0.value) }
-        }
-
-        /// Meal Summary Frame Height
-        private var frameHeight: CGFloat {
-            CGFloat(
-                200 +
-                    ((state.mealData.micronutrients.isEmpty && !otherMacros) ? 0 : 53) +
-                    (displayAllNutrients && state.mealData.micronutrients.isEmpty ? 43 : displayAllNutrients ? 64 : 0) +
-                    (displayAllNutrients ? 1 : 0) * nutrientsCount * 31
-            )
+        private var iobAndCob: String {
+            let iob = state.data.iob.map { HomeFormat.text($0, HomeFormat.one) } ?? "?"
+            let cob = state.data.suggestion?.cob.map { HomeFormat.text($0, HomeFormat.whole) } ?? "?"
+            return iob + NSLocalizedString(" U", comment: "Insulin unit") + " · " + cob +
+                NSLocalizedString(" g", comment: "gram of carbs")
         }
 
         private func enabled() -> Bool {
@@ -1032,81 +594,52 @@ extension Home {
         }
 
         private func mainContent(_ geo: GeometryProxy) -> some View {
-            VStack(spacing: 0) {
-                headerView(geo)
-                versionBanner
-                ScrollView {
-                    VStack {
-                        chart(geo)
-                        timeSetting
-                            .overlay { isfView }
+            ScrollView {
+                VStack(spacing: 10) {
+                    versionBanner
+                    header
+                    tiles
+                    statusRow
+                    chartCard(geo)
 
-                        if !state.data.glucose.isEmpty {
-                            preview.padding(.top, 15)
-                        }
+                    if !state.readings.isEmpty { todayCard }
 
-                        loopPreview.padding(.vertical, 15)
+                    loopsCard
 
-                        if state.carbData > 0 {
-                            activeCOBView.padding(.bottom, 15)
-                        }
-
-                        if !state.iobData.isEmpty {
-                            activeIOBView.padding(.bottom, 15)
-                        }
-
-                        insulinView.padding(.bottom, 15)
-                        mealsView.padding(.bottom, 15)
+                    if state.carbData > 0 {
+                        HomeActiveCard(kind: .carbs, data: state.iobData, current: state.data.suggestion?.cob)
                     }
-                    .frame(maxWidth: .infinity)
-                    // Only a zone is reported, so the view is not rebuilt for every scrolled point.
-                    // Between the two limits nothing changes and the header can not flicker.
-                    .onGeometryChange(for: Int.self) { proxy in
-                        let position = proxy.frame(in: .named("HomeScrollView")).minY
-                        return position < -580 ? 2 : position < -500 ? 1 : 0
-                    } action: { zone in
-                        guard zone != 1 else { return }
-                        let showsGlucose = zone == 2 &&
-                            (state.iobs > 0 || state.carbData > 0) && !state.skipGlucoseChart
-                        if displayGlucose != showsGlucose {
-                            withAnimation(.easeOut(duration: showsGlucose ? 0.3 : 0.4)) {
-                                displayGlucose = showsGlucose
-                            }
-                        }
+                    if !state.iobData.isEmpty {
+                        HomeActiveCard(kind: .insulin, data: state.iobData, current: state.data.iob)
                     }
+
+                    insulinCard
+                    mealsCard
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 2)
+                .padding(.bottom, 18)
                 .frame(maxWidth: .infinity)
-                .coordinateSpace(name: "HomeScrollView")
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                // Only a zone is reported, so the view is not rebuilt for every scrolled point.
+                .onGeometryChange(for: Int.self) { proxy in
+                    let position = proxy.frame(in: .named("HomeScrollView")).minY
+                    return position < -205 ? 2 : position < -110 ? 1 : 0
+                } action: { zone in
+                    withAnimation(.easeOut(duration: 0.2)) { scrollZone = zone }
+                }
             }
+            .scrollIndicators(.hidden)
+            .coordinateSpace(name: "HomeScrollView")
+            .overlay(alignment: .top) { pinnedHeader }
+            .background { GlassPage(kind: .home) }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
 
         var body: some View {
             GeometryReader { geo in
                 actionBarLayout(
-                    for: mainContent(geo)
-                        .background(
-                            colorScheme == .light ?
-                                IAPSconfig.homeViewBackgroundLight :
-                                IAPSconfig.homeViewBackgrundDark
-                        )
-                        .ignoresSafeArea(edges: .top)
-                        .overlay {
-                            if let progress = state.bolusProgress, let amount = state.bolusAmount {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 15)
-                                        .fill(.clear)
-                                        .glassEffectWhenAvailable(
-                                            reduceTransparency ? .regular : .clear,
-                                            in: RoundedRectangle(cornerRadius: 15)
-                                        )
-                                        .frame(maxWidth: 320, maxHeight: 90)
-                                    bolusProgressView(progress: progress, amount: amount)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .offset(y: -80)
-                            }
-                        },
+                    for: mainContent(geo),
                     isOverride: fetchedPercent.first?.enabled ?? false,
                     isTarget: state.tempTarget != nil
                 )
@@ -1233,8 +766,8 @@ extension Home {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color.orange.opacity(0.9))
                 .foregroundColor(.white)
+                .glassCard(16, tint: .orange, strength: 0.9)
                 .contentShape(Rectangle())
                 .onTapGesture { state.showModal(for: .settings) }
             }
@@ -1308,33 +841,57 @@ extension Home {
             HStack(spacing: 0) {
                 actionBarItems(isOverride: isOverride, isTarget: isTarget)
             }
-            .labelStyle(.iconOnly)
             .buttonStyle(.plain)
-            .padding(.horizontal, state.allowManualTemp ? 4 : 12)
-            .padding(.vertical, 5)
+            .padding(.horizontal, state.allowManualTemp ? 4 : 10)
+            .padding(.top, 5)
+            .padding(.bottom, 2)
             .frame(maxWidth: .infinity)
             // Solid bar under the cards, always visible.
-            // The header color alone is transparent, so the color of the page lies under it.
-            .background {
-                addHeaderBackground()
-                    .background(
-                        colorScheme == .light ? IAPSconfig.homeViewBackgroundLight : IAPSconfig.homeViewBackgrundDark
-                    )
-                    .ignoresSafeArea(edges: .bottom)
+            .background { theme.bar.ignoresSafeArea(edges: .bottom) }
+            .overlay(alignment: .top) { Rectangle().fill(theme.line).frame(height: 0.6) }
+        }
+
+        /// A tab with its name. In the vertical bar there is place only for the symbol.
+        private func tab<Symbol: View>(
+            _ title: LocalizedStringKey,
+            color: Color,
+            active: Bool = false,
+            action: @escaping () -> Void,
+            @ViewBuilder symbol: () -> Symbol
+        ) -> some View {
+            let shown: Color = usesBottomBar ? color : .primary
+            let picture = symbol()
+            return Button(action: action) {
+                VStack(spacing: 3) {
+                    picture
+                        .foregroundStyle(shown)
+                        .frame(width: 46, height: 30)
+                        .background { Capsule().fill(shown.opacity(active ? 0.18 : 0)) }
+                    if usesBottomBar {
+                        Text(title)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(shown)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                }
+                .frame(maxWidth: usesBottomBar ? .infinity : 46)
+                .contentShape(Rectangle())
             }
-            .overlay(alignment: .top) { Divider() }
+        }
+
+        private func symbol(_ systemName: String) -> some View {
+            Image(systemName: systemName)
+                .resizable()
+                .scaledToFit()
+                .fontWeight(.medium)
+                .frame(width: 23, height: 23)
         }
 
         private func carbTabItem() -> some View {
-            ToolbarEdgeAwareButton { showAddCarbs(mode: .meal) } icon: {
-                ZStack(alignment: .topTrailing) {
-                    tabBarSymbol("fork.knife", color: colorScheme == .dark ? .loopYellow : .orange)
-                    carbRequirementBadge
-                        .offset(
-                            x: ((state.carbsRequired ?? 0) > 99 ? 10 : 5) + (usesBottomBar ? 6 : 0),
-                            y: -10
-                        )
-                }
+            tab("Meal", color: theme.high) { showAddCarbs(mode: .meal) } symbol: {
+                symbol("fork.knife")
+                    .overlay(alignment: .topTrailing) { carbRequirementBadge.offset(x: 14, y: -7) }
             }
             .contextMenu {
                 carbModeButton("Meal Presets", systemImage: "menucard", mode: .presets)
@@ -1350,28 +907,26 @@ extension Home {
         @ViewBuilder private var carbRequirementBadge: some View {
             if let carbsReq = state.carbsRequired {
                 Text(numberFormatter.string(from: carbsReq as NSNumber) ?? "")
-                    .font(.caption2)
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
-                    .padding(4)
-                    .background(Circle().fill(Color.red))
+                    .fixedSize()
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .background(Capsule().fill(Color.red))
             }
         }
 
         private func bolusTabItem() -> some View {
             let bolusInProgress = state.bolusProgress != nil
 
-            return ToolbarEdgeAwareButton {
+            return tab("Bolus", color: theme.insulin, active: bolusInProgress) {
                 if bolusInProgress {
                     showBolusActiveAlert = true
                 } else {
                     state.showModal(for: .bolus(waitForSuggestion: state.useCalc, fetch: false))
                 }
-            } icon: {
-                tabBarSymbol(
-                    bolusInProgress ? "syringe.fill" : "syringe",
-                    color: .insulin,
-                    active: bolusInProgress
-                )
+            } symbol: {
+                symbol(bolusInProgress ? "syringe.fill" : "syringe")
             }
             .confirmationDialog("Bolus already in Progress", isPresented: $showBolusActiveAlert) {
                 Button("Bolus already in Progress!", role: .destructive) {
@@ -1381,25 +936,24 @@ extension Home {
         }
 
         private func manualTempTabItem() -> some View {
-            ToolbarEdgeAwareButton { state.showModal(for: .manualTempBasal) } icon: {
+            tab("Temp", color: theme.insulin) { state.showModal(for: .manualTempBasal) } symbol: {
                 Image("bolus1")
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
                     .frame(width: 22, height: 22)
-                    .foregroundStyle(usesBottomBar ? Color.insulin : Color.primary)
             }
         }
 
         private func profileTabItem(isOverride: Bool) -> some View {
-            ToolbarEdgeAwareButton {
-                isOverride ? showCancelAlert.toggle() : state.showModal(for: .overrideProfilesConfig)
-            } icon: {
-                tabBarSymbol(
-                    isOverride ? "person.fill" : "person",
-                    color: .purple,
-                    active: isOverride
-                )
+            tab("Profile", color: theme.profile, active: isOverride) {
+                if isOverride {
+                    showCancelAlert.toggle()
+                } else {
+                    state.showModal(for: .overrideProfilesConfig)
+                }
+            } symbol: {
+                symbol(isOverride ? "person.fill" : "person")
             }
             .confirmationDialog("Cancel Profile Override", isPresented: $showCancelAlert) {
                 Button("Cancel Profile Override", role: .destructive) {
@@ -1417,22 +971,29 @@ extension Home {
         }
 
         private func tempTargetTabItem(isTarget: Bool) -> some View {
-            ToolbarEdgeAwareButton {
-                isTarget ? showCancelTTAlert.toggle() : state.showModal(for: .addTempTarget)
-            } icon: {
-                tabBarSymbol("target", color: .loopGreen, active: isTarget)
+            tab("Target", color: theme.inRange, active: isTarget) {
+                if isTarget {
+                    showCancelTTAlert.toggle()
+                } else {
+                    state.showModal(for: .addTempTarget)
+                }
+            } symbol: {
+                symbol("target")
             }
             .confirmationDialog("Cancel Temporary Target", isPresented: $showCancelTTAlert) {
                 Button("Cancel Temporary Target", role: .destructive) {
                     state.cancelTempTarget()
                 }
             }
-            .onLongPressGesture { state.showModal(for: .addTempTarget) }
+            // As for the profile: the long press comes before the tap of the button
+            .highPriorityGesture(
+                LongPressGesture().onEnded { _ in state.showModal(for: .addTempTarget) }
+            )
         }
 
         private func settingsTabItem() -> some View {
-            ToolbarEdgeAwareButton { state.showModal(for: .settings) } icon: {
-                tabBarSymbol("gear", color: .gray)
+            tab("More", color: theme.settings) { state.showModal(for: .settings) } symbol: {
+                symbol("gearshape")
             }
         }
 
@@ -1444,27 +1005,6 @@ extension Home {
             Button { showAddCarbs(mode: mode) } label: {
                 Label(title, systemImage: systemImage)
             }
-        }
-
-        /// Custom tabBar symbols. active: Bool indicating activated button.
-        private func tabBarSymbol(_ systemName: String, color: Color, active: Bool = false) -> some View {
-            let symbolColor: Color = usesBottomBar ? color : .primary
-            return Image(systemName: systemName)
-                .resizable()
-                .symbolRenderingMode(.hierarchical)
-                .scaledToFit()
-                .fontWeight(.medium)
-                .frame(width: 22, height: 22)
-                .foregroundStyle(symbolColor)
-                .background {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(symbolColor.opacity(active ? 0.15 : 0))
-                        .frame(width: 40, height: 40)
-                }
-        }
-
-        private func isIphoneDuoScreen(for geo: GeometryProxy) -> Bool {
-            geo.size.width * 1.7 > geo.size.height
         }
 
         @ViewBuilder private func actionBarItems(isOverride: Bool, isTarget: Bool) -> some View {

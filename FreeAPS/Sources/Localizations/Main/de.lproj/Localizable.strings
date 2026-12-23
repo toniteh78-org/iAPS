@@ -4151,3 +4151,31 @@ Enact a temp Basal or a temp target */
 "expected" = "erwartet";
 "Refresh Live Activity" = "Live-Aktivität erneuern";
 "Starts the glucose card on the lock screen again. iOS removes it after 8 hours." = "Startet die Glukosekarte auf dem Sperrbildschirm neu. iOS entfernt sie nach 8 Stunden.";
+
+/* Home screen in glass */
+"Reservoir" = "Reservoir";
+"Basal" = "Basal";
+"Expected" = "Erwartet";
+"Stop" = "Stopp";
+"in range" = "im Bereich";
+"compared to yesterday" = "gegenüber gestern";
+"compared to average" = "gegenüber Durchschnitt";
+"3 days ago" = "Vor 3 Tagen";
+"2 days ago" = "Vor 2 Tagen";
+"Yesterday" = "Gestern";
+"Average of 10 days" = "Durchschnitt 10 Tage";
+"Last 24 hours" = "Letzte 24 Stunden";
+"More" = "Mehr";
+"Temp" = "Temp";
+"Average per day" = "Durchschnitt pro Tag";
+"Time left" = "Restzeit";
+"Active" = "Aktiv";
+"Transparency" = "Transparenz";
+"solid" = "deckend";
+"transparent" = "transparent";
+"Colours" = "Farben";
+"Coloured glass" = "Farbiges Glas";
+"Calm" = "Ruhig";
+"Original iAPS" = "Original iAPS";
+"SMB schedule" = "SMB-Zeitplan";
+"Hypo" = "Hypo";

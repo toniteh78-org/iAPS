@@ -55,11 +55,13 @@ extension Main {
                     .navigationViewStyle(StackNavigationViewStyle())
                     .interactiveDismissDisabled(state.shouldPreventModalDismiss)
                     .environment(\.colorScheme, colorScheme)
+                    .environment(\.appPalette, state.palette)
                 }
                 .sheet(isPresented: $state.isSecondaryModalPresented) {
                     state.secondaryModalView ?? EmptyView().asAny()
                 }
                 .environment(\.colorScheme, colorScheme)
+                .environment(\.appPalette, state.palette)
                 .preferredColorScheme(preferredScheme) // set it for UIKit as well
                 .fullScreenCover(isPresented: Binding(
                     get: { !hasSeenWelcome || showUpgradeNotice || !hasSeenSharingSetup },

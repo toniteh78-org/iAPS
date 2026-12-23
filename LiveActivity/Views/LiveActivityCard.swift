@@ -126,6 +126,7 @@ struct LiveActivityCard: View {
     var body: some View {
         let state = context.state
         let old = state.isOld(context.isStale)
+        let transparency = min(max(state.transparency ?? 0.4, 0), 1)
 
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 8) {
@@ -164,7 +165,9 @@ struct LiveActivityCard: View {
         .padding(.vertical, 11)
         .foregroundStyle(.white)
         .privacySensitive()
-        .background(Color.black.opacity(0.55))
+        // the lighter the card, the stronger the shadow which keeps the numbers readable
+        .shadow(color: .black.opacity(max(transparency - 0.4, 0) * 1.5), radius: 1.5, y: 0.5)
+        .background(Color.black.opacity(0.92 * (1 - transparency)))
         .activityBackgroundTint(Color.clear)
         .activitySystemActionForegroundColor(.white)
     }

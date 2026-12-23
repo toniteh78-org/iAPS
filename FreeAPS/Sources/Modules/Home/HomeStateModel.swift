@@ -201,7 +201,28 @@ extension Home {
             showVersionBanner = false
         }
 
+        /// The new home screen was drawn with the coloured glucose, the green band, the peaks and the strips
+        /// under the curve. They are turned on once; whoever turns one of them off afterwards keeps it off.
+        private func turnOnNewLookOnce() {
+            let key = "iAPS.homeGlassLook"
+            guard !UserDefaults.standard.bool(forKey: key) else { return }
+            UserDefaults.standard.set(true, forKey: key)
+            var settings = settingsManager.settings
+            settings.alwaysUseColors = true
+            settings.displayDelta = true
+            settings.inRangeAreaFill = true
+            settings.chartGlucosePeaks = true
+            settings.yGridLabels = true
+            settings.useInsulinBars = true
+            settings.showInsulinActivity = true
+            settings.showCobChart = true
+            settings.secondaryChartBackdrop = true
+            settings.showPredictionsLegend = true
+            settingsManager.settings = settings
+        }
+
         override func subscribe() {
+            turnOnNewLookOnce()
             setupGlucose()
             setupBasals()
             setupBoluses()

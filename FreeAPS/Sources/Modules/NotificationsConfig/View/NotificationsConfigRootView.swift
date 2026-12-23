@@ -210,6 +210,7 @@ extension NotificationsConfig {
                                         }
                                     }
                                 }
+                                LiveActivityTransparencyRow(value: $state.liveActivityTransparency)
                             }
                         }
                     }
@@ -235,5 +236,83 @@ extension NotificationsConfig {
             }
             .pickerStyle(.navigationLink)
         }
+    }
+}
+
+/// The slider with a small card above it, on a ground like a wallpaper.
+private struct LiveActivityTransparencyRow: View {
+    @Binding var value: Double
+    @State private var shown = 0.4
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            preview
+            HStack {
+                Text("Transparency")
+                Spacer()
+                Text(verbatim: "\(Int((shown * 100).rounded()))%")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(.blue)
+            }
+            // The card on the lock screen follows when the finger is lifted
+            Slider(value: $shown, in: 0 ... 1, step: 0.05) { editing in
+                if !editing { value = shown }
+            }
+            .accessibilityLabel(Text("Transparency"))
+            HStack {
+                Text("solid")
+                Spacer()
+                Text("transparent")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 6)
+        .onAppear { shown = value }
+        .onChange(of: value) { shown = value }
+    }
+
+    private var preview: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(verbatim: "122").font(.system(size: 34, weight: .bold)).foregroundStyle(.green)
+            VStack(spacing: 0) {
+                Text(verbatim: "→").font(.system(size: 14, weight: .bold)).foregroundStyle(.green)
+                Text(verbatim: "+2").font(.system(size: 13, weight: .semibold))
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(NSLocalizedString("Insulin", comment: "Live activity")).font(.system(size: 11))
+                Text(verbatim: "1.2" + NSLocalizedString(" U", comment: "Insulin unit"))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.39, green: 0.61, blue: 1))
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(max(shown - 0.4, 0) * 1.5), radius: 1.5, y: 0.5)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color.black.opacity(0.92 * (1 - shown))
+            }
+            .environment(\.colorScheme, .dark)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(14)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color(red: 0.36, green: 0.65, blue: 0.58),
+                    Color(red: 0.86, green: 0.70, blue: 0.42),
+                    Color(red: 0.27, green: 0.41, blue: 0.71)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityHidden(true)
     }
 }

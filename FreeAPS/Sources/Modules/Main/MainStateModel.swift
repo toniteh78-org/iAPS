@@ -20,10 +20,12 @@ extension Main {
         @Published var isSecondaryModalPresented = false
         @Published var secondaryModalView: AnyView? = nil
         @Published var lightMode = LightMode.auto
+        @Published var palette = AppPalette.glass
         @Published var shouldPreventModalDismiss = false
 
         override func subscribe() {
             lightMode = settingsManager.settings.lightMode
+            palette = settingsManager.settings.palette
 
             router.mainModalScreen
                 .map { $0?.modal(resolver: self.resolver) }
@@ -287,5 +289,6 @@ extension Main.StateModel: CompletionDelegate {
 extension Main.StateModel: SettingsObserver {
     func settingsDidChange(_: FreeAPSSettings) {
         lightMode = settingsManager.settings.lightMode
+        palette = settingsManager.settings.palette
     }
 }

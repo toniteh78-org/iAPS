@@ -1412,3 +1412,31 @@
 "expected" = "очаквана";
 "Refresh Live Activity" = "Обнови активността на живо";
 "Starts the glucose card on the lock screen again. iOS removes it after 8 hours." = "Пуска отново картата с глюкозата на заключения екран. iOS я маха след 8 часа.";
+
+/* Home screen in glass */
+"Reservoir" = "Резервоар";
+"Basal" = "Базал";
+"Expected" = "Очаквана";
+"Stop" = "Спри";
+"in range" = "в диапазон";
+"compared to yesterday" = "спрямо вчера";
+"compared to average" = "спрямо средното";
+"3 days ago" = "Преди 3 дни";
+"2 days ago" = "Преди 2 дни";
+"Yesterday" = "Вчера";
+"Average of 10 days" = "Средно за 10 дни";
+"Last 24 hours" = "Последните 24 часа";
+"More" = "Още";
+"Temp" = "Врем. базал";
+"Average per day" = "Средно на ден";
+"Time left" = "Остават";
+"Active" = "Активни";
+"Transparency" = "Прозрачност";
+"solid" = "плътна";
+"transparent" = "прозрачна";
+"Colours" = "Цветове";
+"Coloured glass" = "Цветно стъкло";
+"Calm" = "Спокойно";
+"Original iAPS" = "Оригинални iAPS";
+"SMB schedule" = "SMB по график";
+"Hypo" = "Хипо";

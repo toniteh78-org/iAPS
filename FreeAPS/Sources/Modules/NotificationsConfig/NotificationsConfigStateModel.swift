@@ -16,6 +16,7 @@ extension NotificationsConfig {
         @Published var liveActivityWatchPredictions = true
         @Published var liveActivityWatchDelta = true
         @Published var liveActivityWatchEventual = true
+        @Published var liveActivityTransparency = 0.4
 
         @Published var hypoSound: String = "New/Anticipalte.caf"
         @Published var hyperSound: String = "New/Anticipalte.caf"
@@ -53,6 +54,7 @@ extension NotificationsConfig {
                 liveActivityWatchPredictions = $0 }
             subscribeSetting(\.liveActivityWatchDelta, on: $liveActivityWatchDelta) { liveActivityWatchDelta = $0 }
             subscribeSetting(\.liveActivityWatchEventual, on: $liveActivityWatchEventual) { liveActivityWatchEventual = $0 }
+            subscribeSetting(\.liveActivityTransparency, on: $liveActivityTransparency) { liveActivityTransparency = $0 }
             subscribeSetting(\.lowAlert, on: $lowAlert) { lowAlert = $0 }
             subscribeSetting(\.highAlert, on: $highAlert) { highAlert = $0 }
             subscribeSetting(\.ascendingAlert, on: $ascendingAlert) { ascendingAlert = $0 }

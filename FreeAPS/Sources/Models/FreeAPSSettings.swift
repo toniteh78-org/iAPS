@@ -69,6 +69,8 @@ struct FreeAPSSettings: JSON, Equatable {
     var liveActivityWatchPredictions: Bool = true
     var liveActivityWatchDelta: Bool = true
     var liveActivityWatchEventual: Bool = true
+    /// 0 = solid dark card on the lock screen, 1 = only the glass of iOS
+    var liveActivityTransparency: Double = 0.4
     var useTargetButton: Bool = false
     var alwaysUseColors: Bool = false
     var timeSettings: Bool = true
@@ -127,6 +129,8 @@ struct FreeAPSSettings: JSON, Equatable {
     var useCarbBars: Bool = false
     // ColorScheme
     var lightMode: LightMode = .auto
+    /// The colours of the glass screens
+    var palette: AppPalette = .glass
     // Auto ISF
     var autoisf: Bool = false
     var autocr: Bool = false
@@ -374,6 +378,14 @@ extension FreeAPSSettings: Decodable {
 
         if let lightMode = try? container.decode(LightMode.self, forKey: .lightMode) {
             settings.lightMode = lightMode
+        }
+
+        if let palette = try? container.decode(AppPalette.self, forKey: .palette) {
+            settings.palette = palette
+        }
+
+        if let liveActivityTransparency = try? container.decode(Double.self, forKey: .liveActivityTransparency) {
+            settings.liveActivityTransparency = min(max(liveActivityTransparency, 0), 1)
         }
 
         if let lowGlucose = try? container.decode(Decimal.self, forKey: .lowGlucose) {
@@ -805,6 +817,14 @@ extension FreeAPSSettings: Decodable {
 
         self = settings
     }
+}
+
+enum AppPalette: String, JSON, Identifiable, CaseIterable {
+    case glass = "Coloured glass"
+    case calm = "Calm"
+    case original = "Original iAPS"
+
+    var id: AppPalette { self }
 }
 
 enum LightMode: String, JSON, Identifiable, CaseIterable {

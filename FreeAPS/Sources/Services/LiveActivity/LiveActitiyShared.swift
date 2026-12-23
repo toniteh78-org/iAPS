@@ -23,6 +23,8 @@ struct LiveActivityAttributes: ActivityAttributes {
         let chartHighThreshold: Int16
         /// Raw value in mg/dl, only used to pick the colour. Optional, so a card from an older build still decodes.
         var glucose: Int16? = nil
+        /// How transparent the card on the lock screen is, 0 ... 1. Optional for the same reason.
+        var transparency: Double? = nil
 
         func withoutPredictions() -> ContentState {
             ContentState(
@@ -44,7 +46,8 @@ struct LiveActivityAttributes: ActivityAttributes {
                 watchEventual: watchEventual,
                 chartLowThreshold: chartLowThreshold,
                 chartHighThreshold: chartHighThreshold,
-                glucose: glucose
+                glucose: glucose,
+                transparency: transparency
             )
         }
     }

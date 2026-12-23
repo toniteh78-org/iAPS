@@ -50,7 +50,8 @@ extension LiveActivityAttributes.ContentState {
         watchDelta: Bool,
         watchEventual: Bool,
         chartLowThreshold: Int,
-        chartHighThreshold: Int
+        chartHighThreshold: Int,
+        transparency: Double
     ) {
         guard let glucose = bg?.glucose else {
             return nil
@@ -122,7 +123,8 @@ extension LiveActivityAttributes.ContentState {
             watchEventual: watchEventual,
             chartLowThreshold: Int16(clamping: chartLowThreshold),
             chartHighThreshold: Int16(clamping: chartHighThreshold),
-            glucose: glucose
+            glucose: glucose,
+            transparency: transparency
         )
     }
 }
@@ -213,7 +215,8 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
                 newSettings.liveActivityChartShowPredictions != knownSettings.liveActivityChartShowPredictions ||
                 newSettings.liveActivityWatchChart != knownSettings.liveActivityWatchChart ||
                 newSettings.liveActivityWatchPredictions != knownSettings.liveActivityWatchPredictions ||
-                newSettings.liveActivityWatchDelta != knownSettings.liveActivityWatchDelta
+                newSettings.liveActivityWatchDelta != knownSettings.liveActivityWatchDelta ||
+                newSettings.liveActivityTransparency != knownSettings.liveActivityTransparency
             {
                 print("live activity settings changed")
                 forceActivityUpdate(force: true)
@@ -310,7 +313,8 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
                     watchDelta: settings.liveActivityWatchDelta,
                     watchEventual: settings.liveActivityWatchEventual,
                     chartLowThreshold: Int16(clamping: (settings.low as NSDecimalNumber).intValue),
-                    chartHighThreshold: Int16(clamping: (settings.high as NSDecimalNumber).intValue)
+                    chartHighThreshold: Int16(clamping: (settings.high as NSDecimalNumber).intValue),
+                    transparency: settings.liveActivityTransparency
                 ),
                 staleDate: Date.now.addingTimeInterval(60)
             )
@@ -445,7 +449,8 @@ extension LiveActivityBridge: SuggestionObserver, EnactedSuggestionObserver, Pum
             watchDelta: settings.liveActivityWatchDelta,
             watchEventual: settings.liveActivityWatchEventual,
             chartLowThreshold: Int(settings.low),
-            chartHighThreshold: Int(settings.high)
+            chartHighThreshold: Int(settings.high),
+            transparency: settings.liveActivityTransparency
         )
     }
 }

@@ -20,6 +20,9 @@ struct CalculatedGeometries {
     let predictionDotsUAM: [CGRect]
     let bolusDots: [DotInfo]
     let bolusPath: Path
+    let insulinBars: [InsulinBar]
+    let smbSummary: (count: Int, units: Decimal)
+    let insulinPanelTop: CGFloat
     let tempBasalPath: Path
     let regularBasalPath: Path
     let tempTargetsPath: Path
@@ -259,7 +262,9 @@ private final class GeometriesBuilder {
         let unSmoothedGlucoseDots = calculateUnSmoothedGlucoseDots()
 
         let bolusDots = calculateBolusDots()
-        let bolusPath = data.useInsulinBars ? insulinBarsPath(bolusDots) : insulinCirclesPath(bolusDots)
+        let bolusPath = insulinCirclesPath(bolusDots)
+
+        let insulinBars = calculateInsulinBars()
 
         let carbsDots = calculateCarbsDots()
         let carbsPath = data.useCarbBars ? carbsBarsPath(carbsDots) : carbsCirclesPath(carbsDots)
@@ -305,6 +310,9 @@ private final class GeometriesBuilder {
             predictionDotsUAM: predictionDotsUAM,
             bolusDots: bolusDots,
             bolusPath: bolusPath,
+            insulinBars: insulinBars,
+            smbSummary: calculateSMBSummary(),
+            insulinPanelTop: insulinPanelTop,
             tempBasalPath: tempBasalPath,
             regularBasalPath: regularBasalPath,
             tempTargetsPath: tempTargetsPath,
@@ -371,9 +379,6 @@ private final class GeometriesBuilder {
         let lowLine = (glucoseToYCoordinate(lowGlucoseInt), lowGlucoseInt)
         let highLine = (glucoseToYCoordinate(highGlucoseInt), highGlucoseInt)
 
-        guard data.displayYgridLines || data.thresholdLines || data.inRangeAreaFill else {
-            return (lines, lowLine, highLine, labels)
-        }
 
         func addLineAndLabel(_ glucose: Int) {
             let y = glucoseToYCoordinate(glucose)
@@ -580,28 +585,63 @@ private final class GeometriesBuilder {
     }
 
     private func calculateBolusDots() -> [DotInfo] {
-        data.useInsulinBars ? insulinBarEntries() : insulinCircleEntries()
+        // The bars are in their own strip under the curve, the circles stay on the curve
+        data.useInsulinBars ? [] : insulinCircleEntries()
+    }
+
+    private var insulinPanelTop: CGFloat {
+        let below = data.showInsulinActivity || data.showCobChart ?
+            ChartConfig.activityChartHeight + ChartConfig.panelGap : 0
+        return fullSize.height - ChartConfig.bottomPadding - below - ChartConfig.insulinPanelHeight
+    }
+
+    /// Every bolus in the strip under the curve. The height grows with the root of the dose,
+    /// so a small SMB is still seen beside a large bolus.
+    private func calculateInsulinBars() -> [InsulinBar] {
+        let bottom = insulinPanelTop + ChartConfig.insulinPanelHeight
+        let highest = max(boluses.compactMap(\.amount).max() ?? 1, 0.1)
+        let highestRoot = Double(truncating: highest as NSNumber).squareRoot()
+        var labelEnd = -CGFloat.infinity
+
+        return boluses.compactMap { event -> InsulinBar? in
+            guard let amount = event.amount, amount > 0 else { return nil }
+            let isSMB = event.isSMB ?? false
+            let share = Double(truncating: amount as NSNumber).squareRoot() / highestRoot
+            let height = max(4, CGFloat(share) * (ChartConfig.insulinPanelHeight - 15))
+            let barWidth: CGFloat = isSMB ? width(value: amount) * 0.9 : width(value: amount) * 1.3
+            let x = timeToXCoordinate(event.timestamp.timeIntervalSince1970)
+            let rect = CGRect(x: x - barWidth / 2, y: bottom - height, width: barWidth, height: height)
+
+            // A label is left out only where it would lie on the one before it
+            var text: String?
+            var center = CGPoint(x: x, y: rect.minY - 6)
+            // and for an SMB only where the hours are wide enough. The sum of all SMBs stands beside them.
+            if !isSMB || (amount >= data.minimumSMB && data.screenHours <= 4),
+               let string = GeometriesBuilder.bolusFormatter.string(from: amount as NSNumber)
+            {
+                let labelWidth = textSize(text: string, font: bolusUIFont).width
+                if !isSMB || x - labelWidth / 2 > labelEnd + 2 {
+                    text = string
+                    labelEnd = x + labelWidth / 2
+                }
+            }
+            center.y = max(center.y, insulinPanelTop + 7)
+            return InsulinBar(rect: rect, isSMB: isSMB, text: text, textCenter: center)
+        }
+    }
+
+    private func calculateSMBSummary() -> (count: Int, units: Decimal) {
+        let start = Date.now.addingTimeInterval(-Double(data.screenHours) * 3600)
+        let amounts = boluses
+            .filter { ($0.isSMB ?? false) && $0.timestamp >= start }
+            .compactMap(\.amount)
+        return (amounts.count, amounts.reduce(0, +))
     }
 
     private func insulinCirclesPath(_ bolusDots: [DotInfo]) -> Path {
         Path { path in
             for dot in bolusDots {
                 path.addEllipse(in: dot.rect)
-            }
-        }
-    }
-
-    // An InsulinBarMark of sorts
-    private func insulinBarsPath(_ bolusDots: [DotInfo]) -> Path {
-        Path { path in
-            for dot in bolusDots {
-                let rect = dot.rect
-                path.move(to: CGPoint(x: rect.midX, y: rect.maxY + ChartConfig.pointSizeHeight))
-                path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-                path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
-                path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-                path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-                path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY + ChartConfig.pointSizeHeight))
             }
         }
     }
@@ -1069,10 +1109,10 @@ private final class GeometriesBuilder {
     }
 
     private func glucoseToYCoordinate(_ glucoseValue: Int) -> CGFloat {
-        let topPadding = ChartConfig.topYPadding + ChartConfig.basalHeight
+        let topPadding = ChartConfig.topYPadding
         let bottomPadding = data.showInsulinActivity || data.showCobChart ? ChartConfig
             .mainChartBottomPaddingWithActivity : ChartConfig
-            .bottomPadding
+            .mainChartBottomPadding
         let chartHeight = (fullSize.height - topPadding - bottomPadding)
         let stepYFraction = chartHeight / CGFloat(glucoseMaxValue - glucoseMinValue)
         let yOffset = CGFloat(glucoseMinValue) * stepYFraction
@@ -1093,7 +1133,7 @@ private final class GeometriesBuilder {
         activityZeroPointY: CGFloat
     ) -> CGFloat {
         let bottomPadding = activityZeroPointY
-        let circleHeight = (ChartConfig.carbsSize + 4.0 + 8.0)
+        let circleHeight: CGFloat = 4
         let stepYFraction = (ChartConfig.cobChartHeight - circleHeight) / CGFloat(cobChartMax - cobChartMin)
         let yOffset = CGFloat(cobChartMin) * stepYFraction
         let y = bottomPadding - CGFloat(cobValue) * stepYFraction + yOffset
@@ -1256,9 +1296,9 @@ private final class GeometriesBuilder {
     }
 
     private func getGlucoseYRange() -> GlucoseYRange {
-        let topYPaddint = ChartConfig.topYPadding + ChartConfig.basalHeight
+        let topYPaddint = ChartConfig.topYPadding
         let mainChartBottomPadding = data.showInsulinActivity || data.showCobChart ? ChartConfig
-            .mainChartBottomPaddingWithActivity : ChartConfig.bottomPadding
+            .mainChartBottomPaddingWithActivity : ChartConfig.mainChartBottomPadding
         let stepYFraction = (fullSize.height - topYPaddint - mainChartBottomPadding) / CGFloat(glucoseMaxValue - glucoseMinValue)
         let yOffset = CGFloat(glucoseMinValue) * stepYFraction
         let maxY = fullSize.height - CGFloat(glucoseMinValue) * stepYFraction + yOffset - mainChartBottomPadding
@@ -1306,38 +1346,6 @@ private final class GeometriesBuilder {
         }
     }
 
-    private func insulinBarEntries() -> [DotInfo] {
-        boluses.map { value -> DotInfo in
-            let center = timeToInterpolatedPoint(value.timestamp.timeIntervalSince1970)
-            let bolusValue = value.amount ?? 0
-            let height = bolusHeight(amount: bolusValue)
-            let rect = CGRect(
-                x: center.x,
-                y: center.y - height - ChartConfig.insulinOffset,
-                width: width(value: bolusValue),
-                height: height + ChartConfig.pointSizeHeight
-            )
-            let string = bolusValue >= data.minimumSMB ? GeometriesBuilder.bolusFormatter
-                .string(from: bolusValue as NSNumber) : nil
-
-            var textRect: CGRect?
-            if let string {
-                let stringSize = textSize(text: string, font: bolusUIFont)
-
-                textRect = CGRect(
-                    origin: CGPoint(
-                        x: rect.midX - stringSize.height / 2,
-                        y: rect.minY - ChartConfig.pointSizeHeight - ChartConfig
-                            .insulinCarbLabelMargin - stringSize.width
-                    ),
-                    size: CGSize(width: stringSize.height, height: stringSize.width)
-                )
-            }
-
-            return DotInfo(rect: rect, value: bolusValue, text: string, textRect: textRect)
-        }
-    }
-
     private func carbsCircleEntries(_ realCarbs: [CarbsEntry]) -> [DotInfo] {
         realCarbs.map { value -> DotInfo in
             let center = timeToInterpolatedPoint(
@@ -1345,13 +1353,17 @@ private final class GeometriesBuilder {
                     (value.actualDate ?? Date()).timeIntervalSince1970 :
                     value.createdAt.timeIntervalSince1970
             )
-            let size = min(
-                ChartConfig.maxCarbSize,
-                ChartConfig.carbsSize + CGFloat(value.carbs) * ChartConfig.carbsScale
+            // The number is inside the circle
+            let size = max(
+                data.screenHours >= 24 ? 15 : data.screenHours >= 12 ? 18 : 22,
+                min(
+                    ChartConfig.maxCarbSize,
+                    ChartConfig.carbsSize + CGFloat(value.carbs) * ChartConfig.carbsScale
+                )
             )
             let rect = CGRect(
                 x: center.x - size / 2,
-                y: (center.y - size / 2) + ChartConfig.carbOffset + (size / 2),
+                y: min(center.y + ChartConfig.carbOffset, insulinPanelTop - size - 2),
                 width: size,
                 height: size // + CGFloat(value.carbs) * ChartConfig.carbsScale
             )
@@ -1364,7 +1376,7 @@ private final class GeometriesBuilder {
                 textRect = CGRect(
                     origin: CGPoint(
                         x: rect.midX - stringSize.width / 2,
-                        y: rect.maxY + ChartConfig.insulinCarbLabelMargin
+                        y: rect.midY - stringSize.height / 2
                     ),
                     size: CGSize(width: stringSize.width, height: stringSize.height)
                 )
@@ -1468,11 +1480,6 @@ private final class GeometriesBuilder {
 
             return DotInfo(rect: rect, value: value.carbs, text: string, textRect: textRect)
         }
-    }
-
-    private func bolusHeight(amount: Decimal) -> CGFloat {
-        let height = (amount / data.maxBolusValue) * ChartConfig.bolusHeight
-        return CGFloat(height)
     }
 
     private func carbHeight(amount: Decimal) -> CGFloat {
@@ -1584,6 +1591,11 @@ private extension ChartModel {
         if let maxTargetValue = self.maxTargetValue() {
             maxValue = max(maxValue, maxTargetValue)
         }
+        // The predictions and the upper limit stay in the picture too
+        if let maxPredValue = self.maxPredValue(), !hidePredictions {
+            maxValue = max(maxValue, min(maxPredValue, 300))
+        }
+        maxValue = max(maxValue, Int(NSDecimalNumber(decimal: highGlucose).doubleValue) + 20)
         var minValue = glucose.compactMap(\.glucose).min() ?? ChartConfig.minGlucose
         if let minPredValue = self.minPredValue() {
             minValue = min(minValue, minPredValue)

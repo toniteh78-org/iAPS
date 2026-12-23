@@ -17,6 +17,14 @@ struct DotInfo {
     let textRect: CGRect?
 }
 
+/// One bolus in the strip under the curve
+struct InsulinBar {
+    let rect: CGRect
+    let isSMB: Bool
+    let text: String?
+    let textCenter: CGPoint
+}
+
 struct AnnouncementDot {
     let rect: CGRect
     let value: Decimal
@@ -42,21 +50,21 @@ struct GlucosePeak {
 
 enum ChartConfig {
     static let endID = "End"
-    static let basalHeight: CGFloat = 60
-    static let topYPadding: CGFloat = 55
-    static let bottomPadding: CGFloat = 20
-    static let legendBottomPadding: CGFloat = 8 // without insulin activity: additional legend padding
-    static let activityChartHeight: CGFloat = 80
-    static let activityChartTopGap: CGFloat = 20 // gap between main chart and activity chart, with legend inside
-    static let mainChartBottomPaddingWithActivity: CGFloat = bottomPadding + activityChartHeight + activityChartTopGap
-    static let legendBottomPaddingWithActivity: CGFloat = bottomPadding + activityChartHeight
+    static let basalHeight: CGFloat = 22
+    static let topYPadding: CGFloat = 16
+    static let bottomPadding: CGFloat = 20 // the hours
+    static let insulinPanelHeight: CGFloat = 48 // basal and boluses
+    static let activityChartHeight: CGFloat = 42 // active insulin and carbs
+    static let panelGap: CGFloat = 6
+    static let glucoseGap: CGFloat = 10 // between the curve and the strips
+    static let mainChartBottomPadding: CGFloat = bottomPadding + insulinPanelHeight + glucoseGap
+    static let mainChartBottomPaddingWithActivity: CGFloat = mainChartBottomPadding + activityChartHeight + panelGap
+    static let labelWidth: CGFloat = 32
     static let cobChartHeight: CGFloat = activityChartHeight
-    static let cobChartTopGap: CGFloat = activityChartTopGap
     static let minAdditionalWidth: CGFloat = 150
     static let maxGlucose = 270
-    static let minGlucose = 0 // 45
+    static let minGlucose = 40
     static let yLinesCount = 5
-    static let glucoseScale: CGFloat = 2 // default 2
     static let bolusSize: CGFloat = 8
     static let bolusScale: CGFloat = 2.5
     static let carbsSize: CGFloat = 6
@@ -68,12 +76,10 @@ enum ChartConfig {
     static let announcementScale: CGFloat = 2.5
     static let owlSeize: CGFloat = 20
     static let glucoseSize: CGFloat = 4
-    static let owlOffset: CGFloat = 100
+    static let owlOffset: CGFloat = 40
     static let carbOffset: CGFloat = 13
-    static let insulinOffset: CGFloat = 17
     static let pointSizeHeight: Double = 5
     static let pointSizeHeightCarbs: Double = 5
-    static let bolusHeight: Decimal = 45
     static let carbHeight: Decimal = 45
     static let carbWidth: CGFloat = 5
     static let peakHorizontalPadding: CGFloat = 4
@@ -146,7 +152,9 @@ struct MainChartView: View {
     private func update(fullSize: CGSize) {
         let started = Date.now
 
-        let geom = CalculatedGeometries.make(fullSize: fullSize, data: data)
+        // the labels of the glucose axis are beside the chart
+        let chartSize = CGSize(width: max(fullSize.width - ChartConfig.labelWidth, 1), height: fullSize.height)
+        let geom = CalculatedGeometries.make(fullSize: chartSize, data: data)
 
         let ended = Date.now
         debug(
@@ -237,6 +245,11 @@ struct MainChartCanvas: View {
     let data: ChartModel
     @Binding var scrollTrigger: Int
 
+    @Environment(\.colorScheme) var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    private var theme: AppTheme { AppTheme(palette, colorScheme) }
+
     private enum Command {
         static let open = "🔴"
         static let closed = "🟢"
@@ -263,9 +276,12 @@ struct MainChartCanvas: View {
     }()
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             yGridView
+                .frame(width: geom.fullSize.width)
             mainScrollView
+                .frame(width: geom.fullSize.width)
+            panelTitles
             if data.yGridLabels {
                 glucoseLabelsView
             }
@@ -275,37 +291,23 @@ struct MainChartCanvas: View {
         }
     }
 
-    var legendPanel: some View {
-        ZStack {
-            HStack {
-                if !data.hidePredictions && data.showPredictionsLegend {
-                    Group {
-                        Circle().fill(Color.insulin).frame(width: 8, height: 8)
-                            .padding(.leading, 8)
-                        Text("IOB")
-                            .font(.system(size: 12, weight: .bold)).foregroundColor(.insulin)
-                    }
-                    Group {
-                        Circle().fill(Color.zt).frame(width: 8, height: 8)
-                            .padding(.leading, 8)
-                        Text("ZT")
-                            .font(.system(size: 12, weight: .bold)).foregroundColor(.zt)
-                    }
-                    Group {
-                        Circle().fill(Color.loopYellow).frame(width: 8, height: 8)
-                            .padding(.leading, 8)
-                        Text("COB")
-                            .font(.system(size: 12, weight: .bold)).foregroundColor(.loopYellow)
-                    }
-                    Group {
-                        Circle().fill(Color.uam).frame(width: 8, height: 8)
-                            .padding(.leading, 8)
-                        Text("UAM")
-                            .font(.system(size: 12, weight: .bold)).foregroundColor(.uam)
-                    }
-                }
+    /// The names stay in place while the chart is moved.
+    private var panelTitles: some View {
+        ZStack(alignment: .topLeading) {
+            HStack(spacing: 6) {
+                Text("Basal").foregroundStyle(theme.insulinText)
+                Text(verbatim: "SMB").foregroundStyle(theme.profileText)
+            }
+            .offset(x: 6, y: geom.insulinPanelTop + 3)
+
+            if data.showInsulinActivity || data.showCobChart {
+                Text("Active")
+                    .foregroundStyle(theme.secondary)
+                    .offset(x: 6, y: geom.insulinPanelTop + ChartConfig.insulinPanelHeight + ChartConfig.panelGap + 3)
             }
         }
+        .font(.system(size: 10.5, weight: .semibold))
+        .allowsHitTesting(false)
     }
 
     private var mainScrollView: some View {
@@ -314,19 +316,7 @@ struct MainChartCanvas: View {
                 ZStack(alignment: .top) {
                     tempTargetsView.drawingGroup()
                     overridesView.drawingGroup()
-                    basalView.drawingGroup()
-                    if data.showInsulinActivity || data.showCobChart {
-                        legendPanel.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                            .padding(.trailing, 20)
-                            .padding(
-                                .bottom,
-                                ChartConfig.bottomPadding + ChartConfig.legendBottomPadding + ChartConfig.activityChartHeight
-                            )
-                    } else {
-                        legendPanel.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                            .padding(.trailing, 20)
-                            .padding(.bottom, ChartConfig.bottomPadding + ChartConfig.legendBottomPadding)
-                    }
+                    insulinPanel
                     mainView.id(ChartConfig.endID)
                         .drawingGroup()
                         /* .onChange(of: data.glucose) { _ in
@@ -362,18 +352,14 @@ struct MainChartCanvas: View {
             }
 
             // in-range highlight
-            if data.inRangeAreaFill {
-                if let (highLineY, _) = geom.highThresholdLine,
-                   let (lowLineY, _) = geom.lowThresholdLine
-                {
-                    Path { path in
-                        path.move(to: CGPoint(x: 0, y: highLineY))
-                        path.addLine(to: CGPoint(x: geom.fullSize.width, y: highLineY))
-                        path.addLine(to: CGPoint(x: geom.fullSize.width, y: lowLineY))
-                        path.addLine(to: CGPoint(x: 0, y: lowLineY))
-                        path.addLine(to: CGPoint(x: 0, y: highLineY))
-                    }.fill(IAPSconfig.inRangeBackground).opacity(colorScheme == .dark ? 0.15 : 0.20)
-                }
+            if data.inRangeAreaFill,
+               let (highLineY, _) = geom.highThresholdLine,
+               let (lowLineY, _) = geom.lowThresholdLine
+            {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(theme.inRange.opacity(theme.dark ? 0.2 : 0.15))
+                    .frame(width: geom.fullSize.width, height: max(lowLineY - highLineY, 0))
+                    .position(x: geom.fullSize.width / 2, y: (highLineY + lowLineY) / 2)
             }
 
             // horizontal limits
@@ -392,25 +378,13 @@ struct MainChartCanvas: View {
                 }
             }
 
-            if data.showInsulinActivity || data.showCobChart {
-                if data.secondaryChartBackdrop {
-                    // background for COB/activity
-                    Path { path in
-                        path.move(to: CGPoint(x: 0, y: geom.fullSize.height - ChartConfig.bottomPadding))
-                        path.addLine(to: CGPoint(x: geom.fullSize.width, y: geom.fullSize.height - ChartConfig.bottomPadding))
-                        path
-                            .addLine(to: CGPoint(
-                                x: geom.fullSize.width,
-                                y: geom.fullSize.height - ChartConfig.bottomPadding - ChartConfig.activityChartHeight
-                            ))
-                        path
-                            .addLine(to: CGPoint(
-                                x: 0,
-                                y: geom.fullSize.height - ChartConfig.bottomPadding - ChartConfig.activityChartHeight
-                            ))
-                        path.addLine(to: CGPoint(x: 0, y: geom.fullSize.height - ChartConfig.bottomPadding))
-                    }.fill(IAPSconfig.activityBackground)
-                }
+            panelGround(top: geom.insulinPanelTop, height: ChartConfig.insulinPanelHeight)
+
+            if data.showInsulinActivity || data.showCobChart, data.secondaryChartBackdrop {
+                panelGround(
+                    top: geom.insulinPanelTop + ChartConfig.insulinPanelHeight + ChartConfig.panelGap,
+                    height: ChartConfig.activityChartHeight
+                )
             }
 
             if data.showInsulinActivity, data.insulinActivityGridLines {
@@ -432,14 +406,22 @@ struct MainChartCanvas: View {
         }
     }
 
+    private func panelGround(top: CGFloat, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color.white.opacity(theme.dark ? 0.07 : 0.5))
+            .frame(width: geom.fullSize.width, height: height)
+            .position(x: geom.fullSize.width / 2, y: top + height / 2)
+    }
+
     private var glucoseLabelsView: some View {
         ForEach(geom.glucoseLabels, id: \.1) { (lineY, glucose) -> AnyView in
             let value = Double(glucose) *
                 (data.units == .mmolL ? Double(GlucoseUnits.exchangeRate) : 1)
 
             Text(value == 0 ? "" : glucoseFormatter.string(from: value as NSNumber) ?? "")
-                .position(CGPoint(x: geom.fullSize.width - 12, y: lineY))
-                .font(.bolusDotFont)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(theme.secondary)
+                .position(CGPoint(x: geom.fullSize.width + ChartConfig.labelWidth / 2 + 2, y: lineY))
                 .asAny()
         }
     }
@@ -457,26 +439,74 @@ struct MainChartCanvas: View {
             return HStack(spacing: 2) {
                 Text(glucoseFormatter.string(from: value as NSNumber) ?? "").font(.bolusDotFont)
                 Text("U").font(.bolusDotFont.smallCaps()) // .foregroundStyle(Color.secondary)
-            }.foregroundStyle(Color(.insulin).opacity(0.8))
-                .position(CGPoint(x: geom.fullSize.width - 12, y: yCoord))
+            }.foregroundStyle(theme.insulinText.opacity(0.8))
+                .position(CGPoint(x: geom.fullSize.width + ChartConfig.labelWidth / 2 + 2, y: yCoord))
                 .asAny()
         }
     }
 
+    private var insulinPanel: some View {
+        ZStack(alignment: .topLeading) {
+            basalView
+                .offset(y: geom.insulinPanelTop + ChartConfig.insulinPanelHeight - ChartConfig.basalHeight)
+
+            barsPath(smb: false).fill(theme.insulin)
+            barsPath(smb: true).fill(theme.profile)
+
+            ForEach(geom.insulinBars.indices, id: \.self) { index in
+                let bar = geom.insulinBars[index]
+                if let text = bar.text {
+                    Text(text)
+                        .font(geom.bolusFont)
+                        .fontWeight(bar.isSMB ? .regular : .bold)
+                        .foregroundStyle(bar.isSMB ? theme.profileText : theme.insulinText)
+                        .fixedSize()
+                        .position(bar.textCenter)
+                }
+            }
+
+            if geom.smbSummary.count > 0 {
+                Text(verbatim: smbText)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.profileText)
+                    .fixedSize()
+                    .offset(
+                        x: max(geom.currentTimeX, geom.tempBasalPath.boundingRect.maxX) + 6,
+                        y: geom.insulinPanelTop + ChartConfig.insulinPanelHeight / 2 - 8
+                    )
+            }
+        }
+        .frame(
+            width: geom.fullGlucoseWidth + geom.additionalWidth,
+            height: geom.fullSize.height,
+            alignment: .topLeading
+        )
+    }
+
+    private func barsPath(smb: Bool) -> Path {
+        Path { path in
+            for bar in geom.insulinBars where bar.isSMB == smb {
+                path.addRoundedRect(in: bar.rect, cornerSize: CGSize(width: 1.5, height: 1.5))
+            }
+        }
+    }
+
+    private var smbText: String {
+        let units = glucoseFormatter.string(from: geom.smbSummary.units as NSNumber) ?? ""
+        return "\(geom.smbSummary.count) SMB · \(units)" + NSLocalizedString(" U", comment: "Insulin unit")
+    }
+
     private var basalView: some View {
         ZStack {
-            geom.tempBasalPath.fill(Color.basal.opacity(0.5))
-            geom.tempBasalPath.stroke(Color.insulin, lineWidth: 1)
-            geom.regularBasalPath.stroke(Color.insulin, style: StrokeStyle(lineWidth: 0.7, dash: [4]))
+            geom.tempBasalPath.fill(theme.insulin.opacity(0.35))
+            geom.regularBasalPath.stroke(theme.insulin, style: StrokeStyle(lineWidth: 0.7, dash: [4]))
             geom.suspensionsPath.stroke(Color.loopGray.opacity(0.7), style: StrokeStyle(lineWidth: 0.7)).scaleEffect(x: 1, y: -1)
             geom.suspensionsPath.fill(Color.loopGray.opacity(0.2)).scaleEffect(x: 1, y: -1)
         }
-        .scaleEffect(x: 1, y: -1)
         .frame(
-            width: geom.fullGlucoseWidth + geom.additionalWidth
+            width: geom.fullGlucoseWidth + geom.additionalWidth,
+            height: ChartConfig.basalHeight
         )
-        .frame(maxHeight: ChartConfig.basalHeight)
-        .background(Color.clear)
     }
 
     private var mainView: some View {
@@ -487,9 +517,7 @@ struct MainChartCanvas: View {
                     bolusView
                     if data.smooth { unSmoothedGlucoseView }
                     else { connectingGlucoseLinesView }
-                    glucoseView
-                    lowGlucoseView
-                    highGlucoseView
+                    glucoseCurve
                     if data.chartGlucosePeaks {
                         glucosePeaksView
                     }
@@ -515,8 +543,6 @@ struct MainChartCanvas: View {
             width: geom.fullGlucoseWidth + geom.additionalWidth
         )
     }
-
-    @Environment(\.colorScheme) var colorScheme
 
     private var xGridView: some View {
         let useColour = data.displayXgridLines ? Color.secondary : Color.clear
@@ -568,106 +594,86 @@ struct MainChartCanvas: View {
         }.frame(maxHeight: 20)
     }
 
-    private var lowGlucoseView: some View {
-        Path { path in
-            for rect in geom.glucoseDots {
-                if let glucose = rect.glucose, Decimal(glucose) <= data.lowGlucose {
-                    path.addEllipse(in: rect.rect)
-                }
-            }
-        }.fill(Color.red)
+    private var curveWidth: CGFloat {
+        data.screenHours >= 24 ? 2 : data.screenHours >= 12 ? 2.5 : 3
     }
 
-    private var glucoseView: some View {
-        Path { path in
-            for rect in geom.glucoseDots {
-                if let glucose = rect.glucose, Decimal(glucose) > data.lowGlucose,
-                   Decimal(glucose) < data.highGlucose
-                {
-                    path.addEllipse(in: rect.rect)
-                }
+    /// The curve in the colour of its glucose: red below, green inside, orange above the limits.
+    private var glucoseCurve: some View {
+        ZStack {
+            ForEach(0 ..< 3, id: \.self) { kind in
+                let color = kind == 0 ? theme.low : kind == 1 ? theme.inRange : theme.high
+                curvePath(kind).stroke(color, style: StrokeStyle(lineWidth: curveWidth, lineCap: .round))
+                lonelyDots(kind).fill(color)
             }
-        }.fill(Color(.darkGreen))
+            if let last = geom.glucoseDots.last, let glucose = last.glucose {
+                let kind = glucoseKind(Decimal(glucose))
+                Circle().fill(Color.white).frame(width: 12, height: 12)
+                    .overlay {
+                        Circle()
+                            .fill(kind == 0 ? theme.low : kind == 1 ? theme.inRange : theme.high)
+                            .frame(width: 8.8, height: 8.8)
+                    }
+                    .shadow(color: .black.opacity(0.2), radius: 1)
+                    .position(x: last.rect.midX, y: last.rect.midY)
+            }
+        }
     }
 
-    private var highGlucoseView: some View {
+    private func glucoseKind(_ glucose: Decimal) -> Int {
+        glucose <= data.lowGlucose ? 0 : glucose < data.highGlucose ? 1 : 2
+    }
+
+    /// Readings further apart than this are not joined, a gap has to be seen.
+    private var longestGap: CGFloat { geom.oneSecondWidth * 16 * 60 }
+
+    private func curvePath(_ kind: Int) -> Path {
         Path { path in
-            for rect in geom.glucoseDots {
-                if let glucose = rect.glucose, Decimal(glucose) >= data.highGlucose {
-                    path.addEllipse(in: rect.rect)
-                }
+            let dots = geom.glucoseDots
+            guard dots.count > 1 else { return }
+            for index in 1 ..< dots.count {
+                guard let before = dots[index - 1].glucose, let after = dots[index].glucose,
+                      dots[index].rect.midX - dots[index - 1].rect.midX < longestGap,
+                      glucoseKind(Decimal(before + after) / 2) == kind
+                else { continue }
+                path.move(to: CGPoint(x: dots[index - 1].rect.midX, y: dots[index - 1].rect.midY))
+                path.addLine(to: CGPoint(x: dots[index].rect.midX, y: dots[index].rect.midY))
             }
-        }.fill(.orange)
+        }
+    }
+
+    /// A reading without a neighbour would not be drawn by the curve.
+    private func lonelyDots(_ kind: Int) -> Path {
+        Path { path in
+            let dots = geom.glucoseDots
+            for index in dots.indices {
+                guard let glucose = dots[index].glucose, glucoseKind(Decimal(glucose)) == kind else { continue }
+                let near = (index > 0 && dots[index].rect.midX - dots[index - 1].rect.midX < longestGap) ||
+                    (index + 1 < dots.count && dots[index + 1].rect.midX - dots[index].rect.midX < longestGap)
+                if !near { path.addEllipse(in: dots[index].rect) }
+            }
+        }
     }
 
     private var glucosePeaksView: some View {
         ForEach(geom.glucosePeaks, id: \.xStart) { peak in
-            Group {
-                Path { path in
-                    path.move(to: CGPoint(x: peak.xStart, y: peak.yStart))
-                    path.addLine(to: CGPoint(x: peak.textRect.midX, y: peak.textRect.midY))
-                }
-                .stroke(Color.secondary, lineWidth: 0.75)
-                .opacity(0.75)
-                .mask(
-                    // the line goes from the center of the bg dot to the center of the text label
-                    // because of this mask (which is a "copy" of the actual label below) - the line doesn't go under the label, even though it's semi-transparent
-                    // a simpler solution is to fill the rectangle below with 1.0 opacity - but needs a better colour
-                    ZStack {
-                        Color.white // allow everywhere by default
-                        Text(peak.text)
-                            .font(geom.peaksFont)
-                            .padding(.horizontal, ChartConfig.peakHorizontalPadding)
-                            .padding(.vertical, ChartConfig.peakVerticalPadding)
-                            .background(
-                                RoundedRectangle(cornerRadius: ChartConfig.peakCornerRadius)
-                                    .fill(Color.black) // cut out this area
-                            )
-                            .position(CGPoint(x: peak.textRect.midX, y: peak.textRect.midY))
-                            .blendMode(.destinationOut)
-                    }
-                    .compositingGroup()
-                )
-
-                let glucoseDecimal = Decimal(peak.glucose)
-                let fillColour = {
-                    if glucoseDecimal < data.lowGlucose {
-                        return Color.peakRed
-                    }
-                    if glucoseDecimal > data.highGlucose {
-                        return Color.peakOrange
-                    }
-                    return Color.peakGreen
-                }()
-
-                ZStack {
-                    Text(peak.text)
-                        .font(geom.peaksFont)
-                        .padding(.horizontal, ChartConfig.peakHorizontalPadding)
-                        .padding(.vertical, ChartConfig.peakVerticalPadding)
-                        .background(
-                            RoundedRectangle(cornerRadius: ChartConfig.peakCornerRadius)
-                                .fill(fillColour)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 2)
-                                .stroke(Color.primary, lineWidth: 0.5)
-                                .opacity(0.9)
-                        )
-                }
+            let kind = glucoseKind(Decimal(peak.glucose))
+            Text(peak.text)
+                .font(geom.peaksFont)
+                .fontWeight(.bold)
+                .foregroundStyle(kind == 0 ? theme.lowText : kind == 1 ? theme.inRangeText : theme.highText)
+                .fixedSize()
                 .position(CGPoint(x: peak.textRect.midX, y: peak.textRect.midY))
-            }
-            .asAny()
         }
     }
 
     private var activityView: some View {
         ZStack {
             positiveActivityFillPath()
-                .fill(Color.blue.opacity(0.3))
+                .fill(theme.insulin.opacity(0.5))
 
             negativeActivityFillPath()
-                .fill(Color.red.opacity(0.3))
+                .fill(theme.low.opacity(0.5))
 
             activityStrokePath()
                 .stroke(
@@ -758,7 +764,7 @@ struct MainChartCanvas: View {
     private var cobView: some View {
         ZStack {
             cobStrokePath(closed: true)
-                .fill(Color.loopYellow.opacity(0.3))
+                .fill(theme.carbs.opacity(0.45))
             cobStrokePath(closed: false)
                 .stroke(
                     colorScheme == .light ? Color.brown : Color.loopYellow,
@@ -872,20 +878,17 @@ struct MainChartCanvas: View {
         .stroke(Color.secondary, lineWidth: 0.5)
     }
 
+    /// Circles on the curve, for those who have turned the bars off
     private var bolusView: some View {
         ZStack {
-            let bolusPath = geom.bolusPath
-            bolusPath.fill(Color.insulin)
-            bolusPath.stroke(Color.primary, lineWidth: 0.3)
+            geom.bolusPath.fill(theme.insulin)
+            geom.bolusPath.stroke(theme.label, lineWidth: 0.3)
 
             ForEach(geom.bolusDots, id: \.rect.minX) { info in
                 if let string = info.text, let textRect = info.textRect {
                     Text(string)
                         .font(geom.bolusFont)
-                        .rotationEffect(data.useInsulinBars ? Angle(degrees: -90) : Angle(degrees: 0))
-                        .position(
-                            CGPoint(x: textRect.midX, y: textRect.midY)
-                        )
+                        .position(CGPoint(x: textRect.midX, y: textRect.midY))
                 }
             }
         }
@@ -894,8 +897,7 @@ struct MainChartCanvas: View {
     private var carbsView: some View {
         ZStack {
             let carbsPath = geom.carbsPath
-            carbsPath.fill(Color.loopYellow)
-            carbsPath.stroke(Color.primary, lineWidth: 0.3)
+            carbsPath.fill(theme.carbs)
 
             if data.useCarbBars {
                 ForEach(geom.carbsDots, id: \.rect.minX) { info in
@@ -911,7 +913,10 @@ struct MainChartCanvas: View {
             } else {
                 ForEach(geom.carbsDots, id: \.rect.minX) { info in
                     if let string = info.text, let textRect = info.textRect {
-                        Text(string).font(geom.bolusFont)
+                        Text(string)
+                            .font(geom.bolusFont)
+                            .fontWeight(.bold)
+                            .foregroundStyle(.white)
                             .position(
                                 CGPoint(x: textRect.midX, y: textRect.midY)
                             )
@@ -924,8 +929,8 @@ struct MainChartCanvas: View {
     private var fpuView: some View {
         ZStack {
             let fpuPath = geom.fpuPath
-            fpuPath.fill(data.useCarbBars ? .clear : Color.loopYellow)
-            fpuPath.stroke(data.useCarbBars ? Color.loopYellow : Color.primary, lineWidth: data.useCarbBars ? 1.5 : 0.3)
+            fpuPath.fill(data.useCarbBars ? .clear : theme.carbs)
+            fpuPath.stroke(data.useCarbBars ? theme.carbs : Color.primary, lineWidth: data.useCarbBars ? 1.5 : 0.3)
 
             if data.useCarbBars, data.fpuAmounts {
                 ForEach(geom.fpuDots, id: \.rect.minX) { info in
@@ -975,25 +980,53 @@ struct MainChartCanvas: View {
                 for rect in geom.predictionDotsIOB {
                     path.addEllipse(in: rect)
                 }
-            }.fill(Color.insulin.opacity(colorScheme == .dark ? 0.8 : 0.9))
+            }.fill(theme.insulin)
 
             Path { path in
                 for rect in geom.predictionDotsCOB {
                     path.addEllipse(in: rect)
                 }
-            }.fill(Color.loopYellow.opacity(colorScheme == .dark ? 0.8 : 0.9))
+            }.fill(theme.carbs)
 
             Path { path in
                 for rect in geom.predictionDotsZT {
                     path.addEllipse(in: rect)
                 }
-            }.fill(Color.zt.opacity(colorScheme == .dark ? 0.8 : 0.9))
+            }.fill(theme.zt)
 
             Path { path in
                 for rect in geom.predictionDotsUAM {
                     path.addEllipse(in: rect)
                 }
-            }.fill(Color.uam.opacity(colorScheme == .dark ? 0.8 : 0.9))
+            }.fill(theme.uam)
+        }
+    }
+}
+
+/// The names of the predictions, under the chart
+struct ChartLegend: View {
+    @ObservedObject var data: ChartModel
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    var body: some View {
+        if !data.hidePredictions, data.showPredictionsLegend {
+            let theme = AppTheme(palette, colorScheme)
+            HStack(spacing: 24) {
+                entry("IOB", theme.insulin, theme)
+                entry("ZT", theme.zt, theme)
+                entry("COB", theme.carbs, theme)
+                entry("UAM", theme.uam, theme)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func entry(_ name: String, _ color: Color, _ theme: AppTheme) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(verbatim: name).font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.secondary)
         }
     }
 }

@@ -94,6 +94,11 @@ extension UIUX {
                             Text(NSLocalizedString(item.rawValue, comment: "ColorScheme Selection"))
                         }
                     }
+                    Picker(selection: $state.palette, label: Text("Colours")) {
+                        ForEach(AppPalette.allCases) { item in
+                            Text(NSLocalizedString(item.rawValue, comment: "Colour variant of the app"))
+                        }
+                    }
                 } header: { Text("Light / Dark Mode") }
 
                 Section {
