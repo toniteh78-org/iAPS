@@ -1316,7 +1316,14 @@ extension Home {
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity)
             // Solid bar under the cards, always visible.
-            .background { addHeaderBackground().ignoresSafeArea(edges: .bottom) }
+            // The header color alone is transparent, so the color of the page lies under it.
+            .background {
+                addHeaderBackground()
+                    .background(
+                        colorScheme == .light ? IAPSconfig.homeViewBackgroundLight : IAPSconfig.homeViewBackgrundDark
+                    )
+                    .ignoresSafeArea(edges: .bottom)
+            }
             .overlay(alignment: .top) { Divider() }
         }
 

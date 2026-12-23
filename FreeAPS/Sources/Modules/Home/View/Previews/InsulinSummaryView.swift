@@ -105,6 +105,7 @@ struct InsulinSummaryView: View {
 
                 GridRow(alignment: .firstTextBaseline) {
                     Text(entry.variable).foregroundStyle(.secondary)
+                        .font(.system(size: 14))
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text("")

@@ -53,6 +53,7 @@ extension Stat {
                         $state.units,
                         $state.overrideUnit
                     )
+                    .equatable()
                 case .Day:
                     StatsView(
                         filter: filter.day.startDate,
@@ -61,6 +62,7 @@ extension Stat {
                         $state.units,
                         $state.overrideUnit
                     )
+                    .equatable()
                 case .Week:
                     StatsView(
                         filter: filter.week.startDate,
@@ -69,6 +71,7 @@ extension Stat {
                         $state.units,
                         $state.overrideUnit
                     )
+                    .equatable()
                 case .Month:
                     StatsView(
                         filter: filter.month.startDate,
@@ -77,6 +80,7 @@ extension Stat {
                         $state.units,
                         $state.overrideUnit
                     )
+                    .equatable()
                 case .Total:
                     StatsView(
                         filter: filter.total.startDate,
@@ -85,6 +89,7 @@ extension Stat {
                         $state.units,
                         $state.overrideUnit
                     )
+                    .equatable()
                 }
             }
         }

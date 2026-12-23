@@ -46,10 +46,13 @@ struct ChartsView: View {
         _ units: Binding<GlucoseUnits>,
         _ overrideUnit: Binding<Bool>,
         _ standing: Binding<Bool>
-    ) { _fetchRequest = FetchRequest<Readings>(
-        sortDescriptors: [NSSortDescriptor(key: "date", ascending: false)],
-        predicate: NSPredicate(format: "glucose > 0 AND date > %@", filter)
-    )
+    ) {
+        let request = NSFetchRequest<Readings>(entityName: "Readings")
+    request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
+    request.predicate = NSPredicate(format: "glucose > 0 AND date > %@", filter)
+    // Load all values at once instead of one by one
+    request.returnsObjectsAsFaults = false
+    _fetchRequest = FetchRequest<Readings>(fetchRequest: request)
     _highLimit = highLimit
     _lowLimit = lowLimit
     _units = units
@@ -57,19 +60,50 @@ struct ChartsView: View {
     _standing = standing
     }
 
+    private struct Dot: Identifiable {
+        let id: Int
+        let date: Date
+        let glucose: Int
+    }
+
+    /// Months of readings are far more dots than the screen has points and freeze the view.
+    /// Every group keeps its lowest and highest reading and a few in between.
+    /// The percentages are still calculated from all readings.
+    private var dots: [Dot] {
+        let all = fetchRequest.map { (date: $0.date ?? Date(), glucose: Int($0.glucose)) }
+        func dot(_ i: Int) -> Dot { Dot(id: i, date: all[i].date, glucose: all[i].glucose) }
+        let groups = 400
+        guard all.count > groups * 5 else { return all.indices.map { dot($0) } }
+
+        var out: [Dot] = []
+        for g in 0 ..< groups {
+            let first = all.count * g / groups
+            let last = all.count * (g + 1) / groups - 1
+            var low = first
+            var high = first
+            for i in first ... last {
+                if all[i].glucose < all[low].glucose { low = i }
+                if all[i].glucose > all[high].glucose { high = i }
+            }
+            let keep = Set([low, high, first, (first + last) / 2, (first + 3 * last) / 4])
+            out.append(contentsOf: keep.sorted().map { dot($0) })
+        }
+        return out
+    }
+
     var glucoseChart: some View {
         // Be aware of the low/lowLimit difference. lowLimit/highLimit is always in mg/dl, whereas low/high is configurable in settings
         let low = lowLimit * (units == .mmolL ? Decimal(conversionFactor) : 1)
         let high = highLimit * (units == .mmolL ? Decimal(conversionFactor) : 1)
-        let readings = fetchRequest
-        let count = readings.count
+        let readings = dots
+        let count = fetchRequest.count
         // The symbol size when fewer readings are larger
         let sizeOfDataPoints: CGFloat = count < 20 ? 50 : count < 50 ? 35 : count > 2000 ? 5 : 15
 
         return Chart {
-            ForEach(readings.filter({ $0.glucose > Int(highLimit) }), id: \.date) { item in
+            ForEach(readings.filter({ $0.glucose > Int(highLimit) })) { item in
                 PointMark(
-                    x: .value("Date", item.date ?? Date()),
+                    x: .value("Date", item.date),
                     y: .value("High", Double(item.glucose) * (units == .mmolL ? self.conversionFactor : 1))
                 )
                 .foregroundStyle(.orange)
@@ -79,19 +113,18 @@ struct ChartsView: View {
                 readings
                     .filter({
                         $0.glucose >= Int(lowLimit) && $0
-                            .glucose <= Int(highLimit) }),
-                id: \.date
+                            .glucose <= Int(highLimit) })
             ) { item in
                 PointMark(
-                    x: .value("Date", item.date ?? Date()),
+                    x: .value("Date", item.date),
                     y: .value("In Range", Double(item.glucose) * (units == .mmolL ? conversionFactor : 1))
                 )
                 .foregroundStyle(.green)
                 .symbolSize(sizeOfDataPoints)
             }
-            ForEach(readings.filter({ $0.glucose < Int(lowLimit) }), id: \.date) { item in
+            ForEach(readings.filter({ $0.glucose < Int(lowLimit) })) { item in
                 PointMark(
-                    x: .value("Date", item.date ?? Date()),
+                    x: .value("Date", item.date),
                     y: .value("Low", Double(item.glucose) * (units == .mmolL ? conversionFactor : 1))
                 )
                 .foregroundStyle(.red)

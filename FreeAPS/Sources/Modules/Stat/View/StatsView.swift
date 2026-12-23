@@ -16,6 +16,10 @@ struct StatsView: View {
 
     private let conversionFactor = 0.0555
 
+    /// What the numbers depend on, see `Equatable` below.
+    private let from: Date
+    private let settings: String
+
     var body: some View {
         VStack(spacing: 10) {
             loops
@@ -33,15 +37,21 @@ struct StatsView: View {
         _ units: Binding<GlucoseUnits>,
         _ overrideUnit: Binding<Bool>
     ) {
-        _fetchRequest = FetchRequest<LoopStatRecord>(
-            sortDescriptors: [NSSortDescriptor(key: "start", ascending: false)],
-            predicate: NSPredicate(format: "start > %@", filter)
-        )
+        // Load all values at once instead of one by one
+        let loops = NSFetchRequest<LoopStatRecord>(entityName: "LoopStatRecord")
+        loops.sortDescriptors = [NSSortDescriptor(key: "start", ascending: false)]
+        loops.predicate = NSPredicate(format: "start > %@", filter)
+        loops.returnsObjectsAsFaults = false
+        _fetchRequest = FetchRequest<LoopStatRecord>(fetchRequest: loops)
 
-        _fetchRequestReadings = FetchRequest<Readings>(
-            sortDescriptors: [NSSortDescriptor(key: "date", ascending: false)],
-            predicate: NSPredicate(format: "glucose > 0 AND date > %@", filter)
-        )
+        let readings = NSFetchRequest<Readings>(entityName: "Readings")
+        readings.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
+        readings.predicate = NSPredicate(format: "glucose > 0 AND date > %@", filter)
+        readings.returnsObjectsAsFaults = false
+        _fetchRequestReadings = FetchRequest<Readings>(fetchRequest: readings)
+
+        from = filter as Date
+        settings = "\(highLimit.wrappedValue) \(lowLimit.wrappedValue) \(units.wrappedValue) \(overrideUnit.wrappedValue)"
 
         _highLimit = highLimit
         _lowLimit = lowLimit
@@ -67,7 +77,7 @@ struct StatsView: View {
         let loopsPerDay = round(Double(loopCount) / max(days, 1))
 
         return VStack(spacing: 10) {
-            HStack(spacing: 16) {
+            HStack(spacing: 10) {
                 VStack(spacing: 5) {
                     Text("Loops").font(.subheadline).foregroundColor(headline)
                     Text(loopsPerDay.formatted())
@@ -100,7 +110,7 @@ struct StatsView: View {
                 }
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.5)
             .padding(.horizontal, 12)
             .overlay {
                 VStack {
@@ -357,5 +367,12 @@ extension Collection {
      */
     func mostFrequent() -> Element? where Element: Hashable {
         reduce(into: [:]) { $0[$1, default: 0] += 1 }.max(by: { $0.1 < $1.1 })?.key
+    }
+}
+
+/// Closing the page must not calculate months of data again. New readings still update the view.
+extension StatsView: Equatable {
+    nonisolated static func == (lhs: StatsView, rhs: StatsView) -> Bool {
+        lhs.settings == rhs.settings && abs(lhs.from.timeIntervalSince(rhs.from)) < 300
     }
 }
