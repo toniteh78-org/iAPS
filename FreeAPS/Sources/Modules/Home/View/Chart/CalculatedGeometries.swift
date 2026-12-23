@@ -21,7 +21,7 @@ struct CalculatedGeometries {
     let bolusDots: [DotInfo]
     let bolusPath: Path
     let insulinBars: [InsulinBar]
-    let smbSummary: (count: Int, units: Decimal)
+    let smbSummary: (number: Int, units: Decimal)
     let insulinPanelTop: CGFloat
     let tempBasalPath: Path
     let regularBasalPath: Path
@@ -630,7 +630,7 @@ private final class GeometriesBuilder {
         }
     }
 
-    private func calculateSMBSummary() -> (count: Int, units: Decimal) {
+    private func calculateSMBSummary() -> (number: Int, units: Decimal) {
         let start = Date.now.addingTimeInterval(-Double(data.screenHours) * 3600)
         let amounts = boluses
             .filter { ($0.isSMB ?? false) && $0.timestamp >= start }

@@ -465,7 +465,7 @@ struct MainChartCanvas: View {
                 }
             }
 
-            if geom.smbSummary.count > 0 {
+            if geom.smbSummary.number > 0 {
                 Text(verbatim: smbText)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(theme.profileText)
@@ -493,7 +493,7 @@ struct MainChartCanvas: View {
 
     private var smbText: String {
         let units = glucoseFormatter.string(from: geom.smbSummary.units as NSNumber) ?? ""
-        return "\(geom.smbSummary.count) SMB · \(units)" + NSLocalizedString(" U", comment: "Insulin unit")
+        return "\(geom.smbSummary.number) SMB · \(units)" + NSLocalizedString(" U", comment: "Insulin unit")
     }
 
     private var basalView: some View {
