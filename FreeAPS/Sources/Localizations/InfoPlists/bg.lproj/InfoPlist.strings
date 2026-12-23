@@ -1,0 +1,7 @@
+"NFCReaderUsageDescription" = "NFC се ползва за сканиране на сензори Libre.";
+"NSBluetoothAlwaysUsageDescription" = "Bluetooth се ползва за връзка с инсулиновата помпа и със сензора за глюкоза";
+"NSBluetoothPeripheralUsageDescription" = "Bluetooth се ползва за връзка с инсулиновата помпа и със сензора за глюкоза";
+"NSFaceIDUsageDescription" = "За разрешен достъп до болус";
+"NSCalendarsUsageDescription" = "Календарът се ползва за създаване на събития с глюкозата.";
+"NSHealthUpdateUsageDescription" = "Приложението Здраве се ползва за запис на кръвна захар, инсулин и въглехидрати";
+"NSHealthShareUsageDescription" = "Приложението Здраве се ползва за запис на кръвна захар, инсулин и въглехидрати";

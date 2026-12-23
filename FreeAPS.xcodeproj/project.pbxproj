@@ -675,6 +675,7 @@
 		1927C8F92744612400347C69 /* sv */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sv; path = sv.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		1927C8FA2744612500347C69 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		1927C8FB2744612600347C69 /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		B60000012FC0BA0000B60B60 /* bg */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = bg; path = bg.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		1927C8FE274489BA00347C69 /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Base; path = Base.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		192A9A112C0F5361000BBC29 /* MealsShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealsShortcuts.swift; sourceTree = "<group>"; };
 		193339762E05BC7700E80EF5 /* DynamicHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DynamicHistoryView.swift; sourceTree = "<group>"; };
@@ -717,6 +718,7 @@
 		195A70C72DC0C3E0009A2F01 /* sv */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sv; path = sv.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		195A70C82DC0C3E1009A2F01 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		195A70C92DC0C3E3009A2F01 /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		B60000022FC0BA0000B60B60 /* bg */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = bg; path = bg.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		195A70CA2DC0C3E4009A2F01 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		195D80B32AF6973A00D25097 /* DynamicRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DynamicRootView.swift; sourceTree = "<group>"; };
 		195D80B62AF697B800D25097 /* DynamicDataFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DynamicDataFlow.swift; sourceTree = "<group>"; };
@@ -749,6 +751,7 @@
 		1972ED082DC25D0F002DD59B /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		1972ED092DC25D11002DD59B /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		1972ED0A2DC25D15002DD59B /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		B60000032FC0BA0000B60B60 /* bg */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = bg; path = bg.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		1972ED0B2DC25D19002DD59B /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		1980131D29CC9839002FF024 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1982F7DA2BA6509D00EAFADE /* PumpStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PumpStorage.swift; sourceTree = "<group>"; };
@@ -769,6 +772,7 @@
 		198377E2266C0AC8004DE65E /* sv */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sv; path = sv.lproj/Localizable.strings; sourceTree = "<group>"; };
 		198377E3266C0ADC004DE65E /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		198377E4266C13D2004DE65E /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/Localizable.strings; sourceTree = "<group>"; };
+		B60000042FC0BA0000B60B60 /* bg */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = bg; path = bg.lproj/Localizable.strings; sourceTree = "<group>"; };
 		198CED9C2B2E62940073032D /* OverrideStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverrideStorage.swift; sourceTree = "<group>"; };
 		198F67AF2CFCBD5D00E538CB /* AutoISFRootView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AutoISFRootView.swift; sourceTree = "<group>"; };
 		198F67B12CFCBD5D00E538CB /* AutoISFDataFlow.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AutoISFDataFlow.swift; sourceTree = "<group>"; };
@@ -3289,6 +3293,7 @@
 				sv,
 				tr,
 				uk,
+				bg,
 				fi,
 				"pt-PT",
 				"pt-BR",
@@ -4004,6 +4009,7 @@
 				1927C8F92744612400347C69 /* sv */,
 				1927C8FA2744612500347C69 /* tr */,
 				1927C8FB2744612600347C69 /* uk */,
+				B60000012FC0BA0000B60B60 /* bg */,
 				1927C8FE274489BA00347C69 /* Base */,
 				19C166682756EFBD00ED12E3 /* sk */,
 				193F1E392B44C13B00525770 /* hu */,
@@ -4038,6 +4044,7 @@
 				1972ED082DC25D0F002DD59B /* es */,
 				1972ED092DC25D11002DD59B /* tr */,
 				1972ED0A2DC25D15002DD59B /* uk */,
+				B60000032FC0BA0000B60B60 /* bg */,
 				1972ED0B2DC25D19002DD59B /* vi */,
 			);
 			name = AppShortcuts.strings;
@@ -4063,6 +4070,7 @@
 				198377E2266C0AC8004DE65E /* sv */,
 				198377E3266C0ADC004DE65E /* tr */,
 				198377E4266C13D2004DE65E /* uk */,
+				B60000042FC0BA0000B60B60 /* bg */,
 				1918333A26ADA46800F45722 /* fi */,
 				199732B4271B72DD00129A3F /* pt-PT */,
 				199732B5271B9EE900129A3F /* pt-BR */,
@@ -4098,6 +4106,7 @@
 				195A70C72DC0C3E0009A2F01 /* sv */,
 				195A70C82DC0C3E1009A2F01 /* tr */,
 				195A70C92DC0C3E3009A2F01 /* uk */,
+				B60000022FC0BA0000B60B60 /* bg */,
 				195A70CA2DC0C3E4009A2F01 /* vi */,
 			);
 			name = InfoPlist.strings;
