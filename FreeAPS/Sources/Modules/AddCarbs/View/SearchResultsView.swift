@@ -4,16 +4,21 @@ import SwiftUI
 struct SearchResultsView: View {
     @ObservedObject var state: FoodSearchStateModel
     let onContinue: (FoodItemDetailed, Date?) -> Void
+    let onSave: (FoodItemDetailed, Date?) -> Void
     let onHypoTreatment: ((FoodItemDetailed, Date?) -> Void)?
     let onPersist: (FoodItemDetailed) -> Void
     let onDelete: (FoodItemDetailed) -> Void
-    let continueButtonLabelKey: LocalizedStringKey
-    let hypoTreatmentButtonLabelKey: LocalizedStringKey
 
     @State private var selectedTime: Date?
     @State private var showTimePicker = false
     @State private var isDownloadingImage = false
     @State private var showNutritionOverrideEditor = false
+    @State private var isTyping = false
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    private var theme: AppTheme { AppTheme(palette, colorScheme) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,7 +43,7 @@ struct SearchResultsView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .background(Color(.secondarySystemGroupedBackground))
+                    .glassCard(18)
                     .padding(.top, 12)
                     .padding(.horizontal)
                 } else if let latestSearchError = state.latestSearchError {
@@ -47,24 +52,6 @@ struct SearchResultsView: View {
                         .padding(.horizontal)
                 }
 
-                if state.searchResultsState.nonDeletedItemCount > 0 {
-                    VStack(alignment: .leading, spacing: 10) {
-                        mealTotalsView
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color(.systemGray5).opacity(0.5))
-                            )
-
-                        actionButtonRow
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 10)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.top, 16)
-                    .padding(.bottom, 10)
-                }
             }
 
             if let savedFoods = state.savedFoods, state.showSavedFoods {
@@ -106,6 +93,12 @@ struct SearchResultsView: View {
                     .scrollDismissesKeyboard(.immediately)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if state.searchResultsState.nonDeletedItemCount > 0, !isTyping {
+                totalsPanel
+            }
+        }
+        .watchKeyboard($isTyping)
         .sheet(item: $state.latestMultipleSelectSearch) { searchResult in
             NavigationStack {
                 FoodItemsSelectorView(
@@ -165,75 +158,80 @@ struct SearchResultsView: View {
         }
     }
 
-    private var actionButtonRow: some View {
-        HStack(alignment: .center) {
-            if state.searchResultsState.nonDeletedItemCount > 0 {
-                Button(action: {
-                    showTimePicker = true
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock")
-                            .font(.system(size: 14, weight: .medium))
-                        Text(
-                            selectedTime.map { timeString(for: $0) } ?? NSLocalizedString("Now", comment: "")
-                        )
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
+    private var totalsPanel: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(
+                    verbatim: NSLocalizedString("Total, foods", comment: "Meal, followed by the number of foods") +
+                        ": \(state.searchResultsState.nonDeletedItemCount)"
+                )
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundStyle(theme.secondary)
+                Spacer()
+                Button { showTimePicker = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock").font(.system(size: 13, weight: .semibold))
+                        Text(selectedTime.map { timeString(for: $0) } ?? NSLocalizedString("Now", comment: ""))
+                            .font(.system(size: 14.5, weight: .semibold))
                     }
-                    .foregroundColor(.accentColor)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color(.systemGray5))
-                    )
+                    .foregroundStyle(theme.insulinText)
+                    .padding(.horizontal, 13)
+                    .frame(minHeight: 34)
+                    .glassCapsule(tint: theme.insulin, strength: 0.18)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, 8)
+            }
 
-                Spacer()
+            mealTotalsView
 
-                if let onHypoTreatment = self.onHypoTreatment {
-                    Button(action: {
-                        let combinedFoodItem = createCombinedFoodItem()
-                        onHypoTreatment(combinedFoodItem, selectedTime)
-                    }) {
-                        Text(hypoTreatmentButtonLabelKey)
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.orange.opacity(0.7))
-                            )
+            HStack(spacing: 8) {
+                if let onHypoTreatment {
+                    smallAction("Fast carbs", Color(red: 0.88, green: 0.24, blue: 0.2), .white, 0.88) {
+                        onHypoTreatment(createCombinedFoodItem(), selectedTime)
                     }
-                    .buttonStyle(PlainButtonStyle())
                 }
-                Button(action: {
-                    let combinedFoodItem = createCombinedFoodItem()
-                    onContinue(combinedFoodItem, selectedTime)
-                }) {
-                    Text(continueButtonLabelKey)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.accentColor)
-                        )
+                smallAction("Save the food", Color(red: 0.18, green: 0.62, blue: 0.33), .white, 0.88) {
+                    onSave(createCombinedFoodItem(), selectedTime)
                 }
-                .buttonStyle(PlainButtonStyle())
+                if state.searchResultsState.total(.carbs) > 0 {
+                    smallAction("To the bolus", theme.insulin, theme.insulinText, 0.3) {
+                        onContinue(createCombinedFoodItem(), selectedTime)
+                    }
+                }
             }
         }
+        .padding(16)
+        .glassCard(28, tint: theme.dark ? nil : .white, strength: 0.7)
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
         .sheet(isPresented: $showTimePicker) {
             TimePickerSheet(selectedTime: $selectedTime, isPresented: $showTimePicker)
                 .presentationDetents([.height(280)])
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    private func smallAction(
+        _ title: LocalizedStringKey,
+        _ color: Color,
+        _ textColor: Color,
+        _ strength: Double,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(textColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .glassCapsule(tint: color, strength: strength)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private var mealTotalsView: some View {
@@ -376,7 +374,7 @@ struct SearchResultsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color(.secondarySystemGroupedBackground))
+        .glassCard(18)
     }
 
     private func errorMessageBanner(message: String, icon: String?) -> some View {
@@ -405,7 +403,7 @@ struct SearchResultsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color(.secondarySystemGroupedBackground))
+        .glassCard(18)
     }
 
     private var searchResultsView: some View {
@@ -421,10 +419,11 @@ struct SearchResultsView: View {
                     )
                 }
                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                .listRowBackground(Color(.secondarySystemGroupedBackground))
+                .listRowBackground(theme.row)
             }
-            .listStyle(.plain)
-            .background(Color(.systemGroupedBackground))
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(10)
+            .contentMargins(.top, 2, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
         }
@@ -447,7 +446,6 @@ struct SearchResultsView: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
     }
 
     private func createCombinedFoodItem() -> FoodItemDetailed {
@@ -589,7 +587,7 @@ private struct FoodItemGroupListSection: View {
     }
 
     var body: some View {
-        Group {
+        Section {
             // Section Header Row
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
@@ -654,8 +652,7 @@ private struct FoodItemGroupListSection: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 4)
             }
-            .background(Color(.systemGray5))
-            .listRowSeparator(.hidden)
+            .listRowSeparator(.visible)
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button(role: .destructive) {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -774,7 +771,6 @@ private struct DeletedFoodItemRow: View {
         .padding(.vertical, 12)
         .padding(.top, isFirst ? 8 : 0)
         .padding(.bottom, isLast ? 8 : 0)
-        .background(Color(.systemGray6))
     }
 }
 

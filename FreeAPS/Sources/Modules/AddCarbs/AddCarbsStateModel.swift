@@ -48,7 +48,13 @@ extension AddCarbs {
             mealViewMicronutrients = settingsManager.settings.mealViewMicronutrients
         }
 
-        func add(_ continue_: Bool, fetch: Bool) {
+        /// Where to go with a meal: only save it, or open the bolus screen first
+        enum Destination {
+            case save
+            case bolus
+        }
+
+        func add(_ continue_: Bool, fetch: Bool, to destination: Destination? = nil) {
             carbs = min(carbs, maxCarbs)
             id_ = UUID().uuidString
 
@@ -65,10 +71,16 @@ extension AddCarbs {
                 isFPU: false,
                 micronutrient: micronutrient
             )]
-            add(continue_, fetch: fetch, carbsToStore: carbsToStore)
+            add(continue_, fetch: fetch, carbsToStore: carbsToStore, to: destination)
         }
 
-        func addAIFood(_ continue_: Bool, fetch: Bool, food: FoodItemDetailed, date: Date?) {
+        func addAIFood(
+            _ continue_: Bool,
+            fetch: Bool,
+            food: FoodItemDetailed,
+            date: Date?,
+            to destination: Destination? = nil
+        ) {
             var carbs = food.nutrientInThisPortion(.carbs) ?? 0
             let fat = food.nutrientInThisPortion(.fat) ?? 0
             let protein = food.nutrientInThisPortion(.protein) ?? 0
@@ -111,10 +123,10 @@ extension AddCarbs {
                 micronutrient: micronutrients
             )]
 
-            add(continue_, fetch: fetch, carbsToStore: carbsToStore)
+            add(continue_, fetch: fetch, carbsToStore: carbsToStore, to: destination)
         }
 
-        func add(_ continue_: Bool, fetch: Bool, carbsToStore: [CarbsEntry]) {
+        func add(_ continue_: Bool, fetch: Bool, carbsToStore: [CarbsEntry], to destination: Destination? = nil) {
             if hypoTreatment { hypo() }
             let carbs = carbsToStore.map(\.carbs).reduce(0, +)
             let fat = carbsToStore.compactMap(\.fat).reduce(0, +)
@@ -135,7 +147,10 @@ extension AddCarbs {
 
             let empty = carbs <= 0 && fat <= 0 && protein <= 0 && fiber <= 0 && !hasMicronutrients
 
-            if (skipBolus && !continue_ && !fetch) || hypoTreatment {
+            // Without a chosen destination the setting decides, as before
+            let savesNow = destination.map { $0 == .save } ?? (skipBolus && !continue_ && !fetch)
+
+            if savesNow || hypoTreatment {
                 saveToCoreData(carbsToStore, savedToFile: true)
                 carbsStorage.storeCarbs(carbsToStore)
                 apsManager.determineBasalSync()

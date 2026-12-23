@@ -76,6 +76,10 @@ extension Bolus {
         @Published var history: [PumpHistoryEvent]?
         @Published var disable15MinTrend: Bool = false
         @Published var minBolus: Decimal = 0.05
+        /// For the chart: the last two hours, newest last, in mg/dL
+        @Published var pastGlucose: [BolusForecast.Reading] = []
+        @Published var lowLimit: Decimal = 70
+        @Published var highLimit: Decimal = 180
 
         var concentration: (concentration: Double, increment: Double) {
             CoreDataStorage().insulinConcentration()
@@ -392,6 +396,13 @@ extension Bolus {
             let defaults = UserDefaults.standard
             defaults.set(true, forKey: IAPSconfig.inBolusView)
             now = Date()
+            lowLimit = settings.settings.low
+            highLimit = settings.settings.high
+            pastGlucose = provider.fetchGlucose()
+                .compactMap { reading in
+                    reading.date.map { BolusForecast.Reading(date: $0, glucose: Int(reading.glucose)) }
+                }
+                .sorted { $0.date < $1.date }
             broadcaster.unregister(SuggestionObserver.self, observer: self)
             broadcaster.register(SuggestionObserver.self, observer: self)
             // print("Active: YES") // For testing

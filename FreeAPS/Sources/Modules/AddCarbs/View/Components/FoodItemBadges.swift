@@ -15,15 +15,28 @@ private func adaptiveNutritionColor(_ color: Color, colorScheme: ColorScheme) ->
 }
 
 enum NutritionBadgeConfig {
-    static let caloriesColor = Color.gray
+    static let caloriesColor = Color.primary
+
+    static func color(_ light: UIColor, _ dark: UIColor) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
 }
 
 extension NutrientType {
     var badgeColor: Color {
         switch self {
-        case .carbs: Color.orange
-        case .protein: Color.green
-        case .fat: Color.blue
+        case .carbs: NutritionBadgeConfig.color(
+                UIColor(red: 0.47, green: 0.33, blue: 0, alpha: 1),
+                UIColor(red: 1, green: 0.82, blue: 0.35, alpha: 1)
+            )
+        case .protein: NutritionBadgeConfig.color(
+                UIColor(red: 0.8, green: 0.24, blue: 0.42, alpha: 1),
+                UIColor(red: 1, green: 0.49, blue: 0.65, alpha: 1)
+            )
+        case .fat: NutritionBadgeConfig.color(
+                UIColor(red: 0.84, green: 0.46, blue: 0, alpha: 1),
+                UIColor(red: 1, green: 0.67, blue: 0.31, alpha: 1)
+            )
         case .fiber: Color.purple
         case .sugars: Color.purple
         }
@@ -36,6 +49,14 @@ extension ConfidenceLevel {
         case .high: return .green
         case .medium: return .orange
         case .low: return .red
+        }
+    }
+
+    var shortName: LocalizedStringKey {
+        switch self {
+        case .high: return "sure"
+        case .medium: return "fairly sure"
+        case .low: return "not sure"
         }
     }
 
@@ -184,7 +205,7 @@ struct ConfidenceBadge: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var backgroundOpacity: Double {
-        colorScheme == .dark ? 0.2 : 0.4
+        0.2
     }
 
     private var textColor: Color {
@@ -193,14 +214,16 @@ struct ConfidenceBadge: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "brain")
-                .font(.system(size: 11))
+            Text(level.shortName)
+                .font(.system(size: 11.5, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
         .background(level.color.opacity(backgroundOpacity))
         .foregroundColor(textColor)
-        .cornerRadius(4)
+        .clipShape(Capsule())
     }
 }
 
@@ -271,11 +294,10 @@ struct PortionSizeBadge: View {
                 }
             }
         }
-        .foregroundColor(.primary)
-        .padding(.horizontal, 8)
+        .foregroundColor(NutrientType.fat.badgeColor)
+        .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color(.systemGray4))
-        .cornerRadius(8)
+        .background(Capsule().fill(color.opacity(0.22)))
     }
 }
 

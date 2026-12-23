@@ -108,8 +108,10 @@ struct FoodSearchSettingsView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Provider for AI Image Analysis")
-                                .font(.title3)
+                            HStack(spacing: 10) {
+                                GlassIcon(systemImage: "camera.fill", color: .purple)
+                                Text("Provider for AI Image Analysis").font(.system(size: 16, weight: .semibold))
+                            }
 
                             Picker("", selection: $imageSearchProvider) {
                                 ForEach(ImageSearchProvider.pickerCases(current: imageSearchProvider), id: \.self) { provider in
@@ -152,8 +154,10 @@ struct FoodSearchSettingsView: View {
                         .padding(.vertical, 4)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Provider for AI Text Analysis")
-                                .font(.title3)
+                            HStack(spacing: 10) {
+                                GlassIcon(systemImage: "text.bubble.fill", color: .purple)
+                                Text("Provider for AI Text Analysis").font(.system(size: 16, weight: .semibold))
+                            }
 
                             Picker("", selection: $aiTextProvider) {
                                 ForEach(AITextProvider.pickerCases(current: aiTextProvider), id: \.self) { provider in
@@ -197,8 +201,10 @@ struct FoodSearchSettingsView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Provider for Text/Voice Search")
-                            .font(.title3)
+                        HStack(spacing: 10) {
+                            GlassIcon(systemImage: "magnifyingglass", color: .indigo)
+                            Text("Provider for Text/Voice Search").font(.system(size: 16, weight: .semibold))
+                        }
 
                         Picker("", selection: $textSearchProvider) {
                             ForEach(TextSearchProvider.allCases, id: \.self) { provider in
@@ -216,8 +222,10 @@ struct FoodSearchSettingsView: View {
                     .padding(.vertical, 4)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Provider for Barcode Scanning")
-                            .font(.title3)
+                        HStack(spacing: 10) {
+                            GlassIcon(systemImage: "barcode", color: .blue)
+                            Text("Provider for Barcode Scanning").font(.system(size: 16, weight: .semibold))
+                        }
 
                         Picker("", selection: $barcodeSearchProvider) {
                             ForEach(BarcodeSearchProvider.allCases, id: \.self) { provider in
@@ -432,6 +440,8 @@ struct FoodSearchSettingsView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { GlassPage(kind: .home) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button {

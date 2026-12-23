@@ -162,7 +162,6 @@ struct FoodItemRow: View {
         }
         .padding(.top, isFirst ? 8 : 0)
         .padding(.bottom, isLast ? 8 : 0)
-        .background(Color(.systemGray6))
         .when(onDelete != nil) { view in
             view.swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button {

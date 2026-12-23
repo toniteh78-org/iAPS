@@ -64,6 +64,9 @@ struct AppTheme {
     var settings: Color { dark ? Color(165, 165, 178) : Color(110, 110, 118) }
     var bar: Color { dark ? Color(26, 26, 33) : Color(249, 249, 252) }
 
+    /// Rows of a list, which cannot have a glass surface of their own
+    var row: Color { dark ? Color(58, 58, 72).opacity(0.78) : Color.white.opacity(0.66) }
+
     var page: Color {
         dark ? Color(13, 13, 19) : original ? Color(232, 232, 238) : Color(243, 243, 248)
     }

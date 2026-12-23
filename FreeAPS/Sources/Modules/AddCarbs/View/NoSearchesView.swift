@@ -101,10 +101,7 @@ struct NoSearchesView: View {
                 }
             }
             .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(.secondarySystemGroupedBackground))
-            )
+            .glassCard(20)
             .padding(.horizontal)
         }
         .padding(.top, 20)
@@ -148,10 +145,8 @@ private struct CapabilityCard: View {
             Spacer()
         }
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground).opacity(isDisabled ? 0.5 : 1.0))
-        )
+        .glassCard(20)
+        .opacity(isDisabled ? 0.6 : 1)
     }
 }
 

@@ -24,6 +24,16 @@ extension AddCarbs {
         @State private var string = ""
         @State private var showMicronutrients = false
 
+        private enum Field {
+            case carbs
+            case fat
+            case protein
+        }
+
+        @State private var isTyping = false
+        @State private var field = Field.carbs
+        @State private var isFinished = false
+
         // Food Search States
         @State private var showCancelConfirmation = false
 
@@ -49,6 +59,7 @@ extension AddCarbs {
 
         @Environment(\.managedObjectContext) var moc
         @Environment(\.colorScheme) var colorScheme
+        @Environment(\.appPalette) private var palette
         @EnvironmentObject var mainState: Main.StateModel
 
         init(
@@ -77,12 +88,10 @@ extension AddCarbs {
 
         var body: some View {
             content
-                .background(Color(.systemGroupedBackground))
-                .compactSectionSpacing()
+                .background { GlassPage(kind: .food) }
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .navigationTitle(navigationTitle)
-                .navigationBarTitleDisplayMode(.inline)
-                .navigationBarItems(leading: leadingNavItem, trailing: trailingNavItem)
+                .navigationBarHidden(true)
+                .watchKeyboard($isTyping)
                 .sheet(isPresented: $foodSearchState.showingSettings) {
                     FoodSearchSettingsView(state: state)
                 }
@@ -104,8 +113,11 @@ extension AddCarbs {
 
         @ViewBuilder private var content: some View {
             VStack(spacing: 0) {
+                header
+
                 FoodSearchBar(rootState: state, state: foodSearchState)
-                    .padding(.horizontal)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
 
                 if foodSearchState.showingFoodSearch {
                     foodSearchView
@@ -118,12 +130,11 @@ extension AddCarbs {
         private var foodSearchView: some View {
             FoodSearchView(
                 state: foodSearchState,
-                onContinue: handleFoodContinue,
+                onContinue: { food, image, date in handleFoodContinue(food, image, date: date, to: .bolus) },
+                onSave: { food, image, date in handleFoodContinue(food, image, date: date, to: .save) },
                 onHypoTreatment: hypoHandler,
                 onPersist: saveOrUpdatePreset,
-                onDelete: deletePreset,
-                continueButtonLabelKey: continueLabel,
-                hypoTreatmentButtonLabelKey: "Hypo Treatment"
+                onDelete: deletePreset
             )
         }
 
@@ -155,34 +166,34 @@ extension AddCarbs {
                 guard button else { return }
 
                 state.hypoTreatment = true
-                state.addAIFood(override, fetch: editMode, food: food, date: date)
+                state.addAIFood(override, fetch: editMode, food: food, date: date, to: .save)
             }
         }
 
-        private var navigationTitle: LocalizedStringKey {
-            foodSearchState.showSavedFoods ? "Saved Foods" : "Add Meal"
-        }
+        private var theme: AppTheme { AppTheme(palette, colorScheme) }
 
-        @ViewBuilder private var leadingNavItem: some View {
-            if foodSearchState.showSavedFoods {
-                Button(action: {
-                    foodSearchState.showNewSavedFoodEntry = true
-                }) {
-                    Label("New", systemImage: "plus.circle.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundColor(.blue)
+        private var header: some View {
+            GlassHeader(title: foodSearchState.showSavedFoods ? "Saved Foods" : "Meal") {
+                if foodSearchState.showSavedFoods {
+                    GlassPill(title: "New", tint: theme.high) { foodSearchState.showNewSavedFoodEntry = true }
+                } else {
+                    GlassPill(title: "Cancel", action: handleDismissAction)
+                    if foodSearchState.showingFoodSearch {
+                        GlassRound(systemImage: "chevron.left") { foodSearchState.showingFoodSearch = false }
+                            .accessibilityLabel(Text("Back"))
+                    }
+                }
+            } trailing: {
+                if foodSearchState.showSavedFoods {
+                    GlassPill(title: "Done", action: handleDismissAction)
+                } else {
+                    GlassRound(systemImage: "gearshape") {
+                        UIApplication.shared.endEditing()
+                        foodSearchState.showingSettings = true
+                    }
+                    .accessibilityLabel(Text("Settings"))
                 }
             }
-        }
-
-        private var trailingNavItem: some View {
-            Button(action: handleDismissAction) {
-                Text(foodSearchState.showSavedFoods ? "Done" : "Cancel")
-            }
-        }
-
-        private var continueLabel: LocalizedStringKey {
-            (state.skipBolus && !override && !editMode) ? "Save" : "Continue"
         }
 
         @ViewBuilder private func cancelDialogActions() -> some View {
@@ -196,72 +207,43 @@ extension AddCarbs {
         // MARK: - Main Meal Section
 
         private var mealView: some View {
-            Form {
-                if let carbsReq = state.carbsRequired,
-                   state.carbs < carbsReq
-                {
-                    Section {
-                        HStack {
-                            Text("Carbs required")
+            ScrollView {
+                VStack(spacing: 10) {
+                    if let carbsReq = state.carbsRequired, state.carbs < carbsReq {
+                        requiredCard(carbsReq)
+                    }
 
-                            Spacer()
+                    carbsCard
 
-                            Text(
-                                (Self.formatter.string(
-                                    from: carbsReq as NSNumber
-                                ) ?? "") + " g"
-                            )
+                    if state.useFPUconversion {
+                        HStack(spacing: 10) {
+                            smallCard("Fat", $state.fat, .fat, theme.high, theme.fatText)
+                            smallCard("Protein", $state.protein, .protein, pink, theme.proteinText)
+                        }
+                    }
+
+                    if !isTyping {
+                        detailsCard
+
+                        if !empty, !saved {
+                            Button(action: saveAsPreset) {
+                                Text("Save as a dish")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(theme.fatText)
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                                    .glassCard(20)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
-
-                Section {
-                    macroRow(
-                        title: "Carbs",
-                        value: $state.carbs,
-                        color: .primary,
-                        bold: true,
-                        autofocus: true
-                    )
-
-                    if state.useFPUconversion {
-                        macroRow(
-                            title: "Fat",
-                            value: $state.fat,
-                            color: .blue
-                        )
-
-                        macroRow(
-                            title: "Protein",
-                            value: $state.protein,
-                            color: .green
-                        )
-                    }
-
-                    if state.mealViewMicronutrients {
-                        otherNutritionButton
-                    }
-
-                    timeRow
-                }
-
-                if !empty, !saved {
-                    savePresetButton
-                }
-
-                if state.carbs > 0,
-                   let profile = state.id,
-                   profile != "None",
-                   state.carbsRequired != nil
-                {
-                    hypoTreatmentSection
-                }
-
-                continueSection
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
-            .sheet(isPresented: $presentPresets) {
-                presetView
-            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) { mealButtons }
             .sheet(isPresented: $showMicronutrients) {
                 OtherNutritionSheet(
                     fiber: $state.fiber,
@@ -272,33 +254,105 @@ extension AddCarbs {
             }
         }
 
-        // MARK: - Compact Macro Row
+        private var pink: Color { Color(red: 1, green: 0.51, blue: 0.65) }
 
-        @ViewBuilder private func macroRow(
-            title: LocalizedStringKey,
-            value: Binding<Decimal>,
-            color: Color,
-            bold: Bool = false,
-            autofocus: Bool = false
-        ) -> some View {
+        private var gram: String {
+            NSLocalizedString(" g", comment: "gram of carbs").trimmingCharacters(in: .whitespaces)
+        }
+
+        private func requiredCard(_ carbs: Decimal) -> some View {
             HStack {
-                Text(title)
-                    .foregroundStyle(color)
-                    .fontWeight(bold ? .semibold : .regular)
-
+                Text("Carbs required").font(.system(size: 16.5, weight: .bold))
                 Spacer()
+                Text(verbatim: format(carbs) + " " + gram).font(.system(size: 19, weight: .bold))
+            }
+            .foregroundStyle(theme.lowText)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 50)
+            .glassCard(20, tint: theme.low, strength: 0.28)
+        }
 
-                DecimalTextField(
-                    "0",
+        private var carbsCard: some View {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Carbs").font(.system(size: 17, weight: .semibold)).foregroundStyle(theme.carbsText)
+                    Spacer()
+                    if state.carbs > state.maxCarbs {
+                        // More than this is never stored
+                        Text(verbatim: "max " + format(state.maxCarbs) + " " + gram)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.lowText)
+                    } else if fpuCarbs > 0 {
+                        Text(verbatim: FPUPreview.text(fpuCarbs))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(theme.fatText)
+                    }
+                }
+                GlassNumberField(
+                    value: $state.carbs,
+                    formatter: Self.formatter,
+                    unit: gram,
+                    size: 58,
+                    unitColor: theme.carbsText,
+                    autofocus: meal && !editMode,
+                    onBegin: { field = .carbs }
+                )
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+            .glassCard(24, tint: Color(red: 1, green: 0.8, blue: 0.24), strength: theme.dark ? 0.45 : 0.5)
+            .overlay { focusRing(.carbs, 24, theme.carbs) }
+        }
+
+        private func smallCard(
+            _ title: LocalizedStringKey,
+            _ value: Binding<Decimal>,
+            _ kind: Field,
+            _ tint: Color,
+            _ textColor: Color
+        ) -> some View {
+            VStack(spacing: 0) {
+                Text(title)
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(textColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                GlassNumberField(
                     value: value,
                     formatter: Self.formatter,
-                    autofocus: autofocus,
-                    liveEditing: true
+                    unit: gram,
+                    size: 38,
+                    onBegin: { field = kind }
                 )
-
-                Text("g")
-                    .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+            .glassCard(22, tint: tint, strength: 0.28)
+            .overlay { focusRing(kind, 22, textColor) }
+        }
+
+        @ViewBuilder private func focusRing(_ kind: Field, _ radius: CGFloat, _ color: Color) -> some View {
+            if isTyping, field == kind {
+                RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(color, lineWidth: 2)
+            }
+        }
+
+        private var fpuCarbs: Decimal {
+            FPUPreview.carbs(fat: state.fat, protein: state.protein, settings: state.settingsManager.settings)
+        }
+
+        private var detailsCard: some View {
+            VStack(spacing: 0) {
+                timeRow.frame(minHeight: 48)
+                if state.mealViewMicronutrients {
+                    Rectangle().fill(theme.line).frame(height: 0.6)
+                    otherNutritionButton.frame(minHeight: 48)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 3)
+            .glassCard(22)
         }
 
         private var otherNutritionButton: some View {
@@ -306,16 +360,19 @@ extension AddCarbs {
                 showMicronutrients = true
             } label: {
                 HStack {
-                    Label("Other", systemImage: "ellipsis.circle")
-                        .foregroundStyle(.secondary)
-
+                    Text("Note, fiber, vitamins")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(theme.label)
                     Spacer()
-
                     Text(otherNutritionSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.secondary)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.secondary)
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
 
         private var otherNutritionSummary: String {
@@ -327,7 +384,7 @@ extension AddCarbs {
                 return state.note
 
             case (true, false):
-                return "Fiber"
+                return NSLocalizedString("Fiber", comment: "")
 
             case (false, true):
                 return String(format: NSLocalizedString("%d micros", comment: "Micros count"), microCount)
@@ -337,120 +394,111 @@ extension AddCarbs {
             }
         }
 
-        // MARK: - Time Row
-
         private var timeRow: some View {
-            HStack {
-                Text("Time")
-
+            HStack(spacing: 10) {
+                Text("Meal time").font(.system(size: 16, weight: .medium)).foregroundStyle(theme.label)
                 Spacer()
-
                 if !pushed {
-                    Button {
-                        pushed = true
-                    } label: {
+                    Button { pushed = true } label: {
                         Text("Now")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(theme.insulinText)
+                            .frame(minWidth: 60, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundColor(.secondary)
-                    .padding(.trailing, 5)
-
+                    .buttonStyle(.plain)
                 } else {
-                    Button {
-                        state.date = state.date.addingTimeInterval(
-                            -15.minutes.timeInterval
-                        )
-                    } label: {
-                        Image(systemName: "minus.circle")
-                    }
-                    .tint(.blue)
-                    .buttonStyle(.borderless)
-
-                    DatePicker(
-                        "Time",
-                        selection: $state.date,
-                        displayedComponents: [.hourAndMinute]
-                    )
-                    .controlSize(.mini)
-                    .labelsHidden()
-
-                    Button {
-                        state.date = state.date.addingTimeInterval(
-                            15.minutes.timeInterval
-                        )
-                    } label: {
-                        Image(systemName: "plus.circle")
-                    }
-                    .tint(.blue)
-                    .buttonStyle(.borderless)
+                    minutesButton(-15)
+                    DatePicker("Time", selection: $state.date, displayedComponents: [.hourAndMinute])
+                        .labelsHidden()
+                    minutesButton(15)
                 }
             }
         }
 
-        private var savePresetButton: some View {
+        private func minutesButton(_ minutes: Int) -> some View {
             Button {
-                saveAsPreset()
+                state.date = state.date.addingTimeInterval(TimeInterval(minutes * 60))
             } label: {
-                Text("Save as preset")
-                    .foregroundStyle(.orange)
+                Text(verbatim: minutes < 0 ? "−15" : "+15")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.insulinText)
+                    .frame(width: 44, height: 34)
+                    .glassCapsule()
+                    .contentShape(Capsule())
             }
-            .buttonStyle(.borderless)
-            .listRowBackground(Color(.systemGroupedBackground))
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .buttonStyle(.plain)
         }
 
-        // MARK: - Hypo Section
+        // MARK: - Buttons
 
-        private var hypoTreatmentSection: some View {
-            Section {
-                Button {
-                    state.hypoTreatment = true
+        private var green: Color { Color(red: 0.18, green: 0.62, blue: 0.33) }
 
-                    button.toggle()
-
-                    if button {
-                        state.add(override, fetch: editMode)
-                    }
-
-                } label: {
-                    Text("Hypo Treatment")
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
-            }
-            .listRowBackground(Color(.orange).opacity(0.9))
-            .tint(.white)
+        private var offersHypoTreatment: Bool {
+            guard let profile = state.id, profile != "None" else { return false }
+            return state.carbs > 0 && state.carbsRequired != nil
         }
 
-        // MARK: - Continue Section
+        /// Only the first press counts
+        private func finish(hypo: Bool = false, to destination: StateModel.Destination) {
+            guard !isFinished, !empty else { return }
+            isFinished = true
+            UIApplication.shared.endEditing()
+            state.hypoTreatment = hypo
+            state.add(override, fetch: editMode, to: destination)
+        }
 
-        private var continueSection: some View {
-            Section {
-                Button {
-                    button.toggle()
-
-                    if button {
-                        state.add(override, fetch: editMode)
+        private var mealButtons: some View {
+            VStack(spacing: 12) {
+                if isTyping {
+                    HStack(spacing: 10) {
+                        GlassRound(systemImage: "trash", size: 54) {
+                            switch field {
+                            case .carbs: state.carbs = 0
+                            case .fat: state.fat = 0
+                            case .protein: state.protein = 0
+                            }
+                        }
+                        .accessibilityLabel(Text("Delete"))
+                        GlassAction(
+                            title: NSLocalizedString("Save the food", comment: ""),
+                            color: green,
+                            enabled: !empty && !isFinished
+                        ) { finish(to: .save) }
+                        GlassRound(systemImage: "keyboard.chevron.compact.down", size: 54, color: theme.insulinText) {
+                            UIApplication.shared.endEditing()
+                        }
+                        .accessibilityLabel(Text("Hide"))
                     }
-
-                } label: {
-                    Text(
-                        (
-                            (state.skipBolus && !override && !editMode)
-                                || state.carbs <= 0
-                        )
-                            ? "Save"
-                            : "Continue"
-                    )
+                } else {
+                    if offersHypoTreatment {
+                        GlassAction(
+                            title: NSLocalizedString("Fast carbs", comment: "Hypo treatment"),
+                            subtitle: NSLocalizedString("treats a low, without a bolus", comment: "Hypo treatment"),
+                            color: Color(red: 0.88, green: 0.24, blue: 0.2),
+                            enabled: !isFinished
+                        ) { finish(hypo: true, to: .save) }
+                    }
+                    GlassAction(
+                        title: NSLocalizedString("Save the food", comment: ""),
+                        subtitle: NSLocalizedString("the algorithm does the rest", comment: "Below: Save the food"),
+                        color: green,
+                        enabled: !empty && !isFinished
+                    ) { finish(to: .save) }
+                    if state.carbs > 0 {
+                        GlassAction(
+                            title: NSLocalizedString("To the bolus", comment: "Button") + "  ›",
+                            color: theme.insulin,
+                            textColor: theme.insulinText,
+                            look: .soft,
+                            enabled: !isFinished
+                        ) { finish(to: .bolus) }
+                    }
                 }
-                .disabled(empty)
-                .frame(maxWidth: .infinity, alignment: .center)
             }
-            .listRowBackground(
-                !empty
-                    ? Color(.systemBlue)
-                    : Color(.systemGray4)
-            )
-            .tint(.white)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
         }
 
         private struct OtherNutritionSheet: View {
@@ -460,173 +508,149 @@ extension AddCarbs {
 
             let formatter: NumberFormatter
 
-            @Environment(\.dismiss) private var dismiss
-
-            var body: some View {
-                NavigationStack {
-                    Form {
-                        Section("Note") {
-                            TextField("Meal", text: $note)
-                        }
-
-                        Section("Fiber") {
-                            HStack {
-                                Text("Fiber")
-
-                                Spacer()
-
-                                DecimalTextField(
-                                    "0",
-                                    value: $fiber,
-                                    formatter: formatter,
-                                    autofocus: false,
-                                    liveEditing: true
-                                )
-
-                                Text("g")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        MicronutrientSection(
-                            values: $micronutrients,
-                            formatter: formatter
-                        )
-                    }
-                    .navigationTitle("Other")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") {
-                                dismiss()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // MARK: - Micronutrient Section
-
-        private struct MicronutrientSection: View {
-            @Binding var values: [MicronutrientValue]
-
-            let formatter: NumberFormatter
-
             @State private var selected = MicroNutrient.allCases.first!
             @State private var amount: Decimal = 0
 
+            @Environment(\.dismiss) private var dismiss
+            @Environment(\.colorScheme) private var colorScheme
+            @Environment(\.appPalette) private var palette
+
+            private var theme: AppTheme { AppTheme(palette, colorScheme) }
+
             private var sortedNutrients: [MicroNutrient] {
-                MicroNutrient.allCases.sorted {
-                    $0.displayName < $1.displayName
-                }
+                MicroNutrient.allCases.sorted { $0.displayName < $1.displayName }
             }
 
             var body: some View {
-                Section("Micronutrients") {
-                    Picker("Nutrient", selection: $selected) {
-                        ForEach(sortedNutrients, id: \.self) { nutrient in
+                VStack(spacing: 0) {
+                    GlassHeader(title: "Other") {
+                        EmptyView()
+                    } trailing: {
+                        GlassPill(title: "Done", tint: Color(red: 0.18, green: 0.62, blue: 0.33)) { dismiss() }
+                    }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            title("Note")
+                            TextField("Meal", text: $note)
+                                .font(.system(size: 16.5, weight: .medium))
+                                .foregroundStyle(theme.label)
+                                .padding(.horizontal, 18)
+                                .frame(minHeight: 54)
+                                .glassCard(22)
 
-                            Text(nutrient.displayName)
-                                .tag(nutrient)
+                            VStack(spacing: 0) {
+                                Text("Fiber")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(theme.inRangeText)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                GlassNumberField(
+                                    value: $fiber,
+                                    formatter: formatter,
+                                    unit: NSLocalizedString("g", comment: ""),
+                                    size: 48
+                                )
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .glassCard(22, tint: Color(red: 0.55, green: 0.8, blue: 0.3), strength: 0.3)
+
+                            if !micronutrients.isEmpty {
+                                title("Micronutrients")
+                                list
+                            }
+
+                            title("Add")
+                            adding
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                }
+                .background { GlassPage(kind: .food) }
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            }
+
+            private func title(_ text: LocalizedStringKey) -> some View {
+                Text(text)
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(theme.secondary)
+                    .padding(.leading, 16)
+                    .padding(.top, 6)
+            }
+
+            private var list: some View {
+                let values = micronutrients.sorted { $0.name < $1.name }
+                return VStack(spacing: 0) {
+                    ForEach(values) { value in
+                        HStack(spacing: 10) {
+                            Circle().fill(value.substance.badgeColor).frame(width: 13, height: 13)
+                            Text(NSLocalizedString(value.name, comment: ""))
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(theme.label)
+                            Spacer()
+                            Text(value.formattedAmount)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(theme.label)
+                            Button {
+                                micronutrients.removeAll { $0.substance == value.substance }
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(theme.low)
+                                    .frame(width: 36, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("Delete"))
+                        }
+                        if value.id != values.last?.id {
+                            Rectangle().fill(theme.line).frame(height: 0.6).padding(.leading, 23)
                         }
                     }
-
-                    HStack {
-                        Text("Amount")
-
-                        Spacer()
-
-                        DecimalTextField(
-                            "0",
-                            value: $amount,
-                            formatter: formatter,
-                            autofocus: false,
-                            liveEditing: true
-                        )
-
-                        Text(selected.unit)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Button {
-                        addOrUpdate()
-
-                    } label: {
-                        Text("Add Micronutrient")
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                    .disabled(amount <= 0)
                 }
+                .padding(.leading, 18)
+                .padding(.trailing, 8)
+                .padding(.vertical, 4)
+                .glassCard(22)
+            }
 
-                if !values.isEmpty {
-                    Section("Added") {
-                        ForEach(
-                            values.sorted { $0.name < $1.name }
-                        ) { value in
-
-                            HStack {
-                                VStack(
-                                    alignment: .leading,
-                                    spacing: 2
-                                ) {
-                                    Text(value.name)
-
-                                    Text(
-                                        value.substance.coreDataType
-                                            .capitalized
-                                    )
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                }
-
-                                Spacer()
-
-                                Text(value.formattedAmount)
-                                    .foregroundStyle(.secondary)
+            private var adding: some View {
+                VStack(spacing: 10) {
+                    HStack {
+                        Picker("Nutrient", selection: $selected) {
+                            ForEach(sortedNutrients, id: \.self) { nutrient in
+                                Text(NSLocalizedString(nutrient.displayName, comment: "")).tag(nutrient)
                             }
                         }
-                        .onDelete(perform: delete)
+                        .labelsHidden()
+                        .tint(theme.insulinText)
+                        Spacer()
+                        DecimalTextField("0", value: $amount, formatter: formatter, liveEditing: true)
+                            .frame(maxWidth: 90)
+                        Text(selected.unit).foregroundStyle(theme.secondary)
                     }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 56)
+                    .glassCard(22)
+
+                    GlassAction(
+                        title: NSLocalizedString("Add Micronutrient", comment: ""),
+                        color: theme.insulin,
+                        textColor: theme.insulinText,
+                        look: .soft,
+                        enabled: amount > 0
+                    ) { addOrUpdate() }
                 }
             }
 
             private func addOrUpdate() {
-                var dict = Dictionary(
-                    uniqueKeysWithValues: values.map {
-                        ($0.substance, $0)
-                    }
-                )
-
-                dict[selected] = MicronutrientValue(
-                    substance: selected,
-                    amount: amount,
-                    amountPer100: 0
-                )
-
-                values = dict.values
-                    .filter {
-                        $0.amount > 0 || $0.amountPer100 > 0
-                    }
-                    .sorted {
-                        $0.name < $1.name
-                    }
-
+                var dict = Dictionary(uniqueKeysWithValues: micronutrients.map { ($0.substance, $0) })
+                dict[selected] = MicronutrientValue(substance: selected, amount: amount, amountPer100: 0)
+                micronutrients = dict.values
+                    .filter { $0.amount > 0 || $0.amountPer100 > 0 }
+                    .sorted { $0.name < $1.name }
                 amount = 0
-            }
-
-            private func delete(at offsets: IndexSet) {
-                let sortedValues = values.sorted {
-                    $0.name < $1.name
-                }
-
-                let substancesToDelete = offsets.map {
-                    sortedValues[$0].substance
-                }
-
-                values.removeAll {
-                    substancesToDelete.contains($0.substance)
-                }
             }
         }
 
@@ -740,12 +764,17 @@ extension AddCarbs {
             saved.toggle()
         }
 
-        private func handleFoodContinue(_ food: FoodItemDetailed, _: UIImage?, date: Date?) {
+        private func handleFoodContinue(
+            _ food: FoodItemDetailed,
+            _: UIImage?,
+            date: Date?,
+            to destination: StateModel.Destination
+        ) {
             button.toggle()
             guard button else { return }
 
             state.hypoTreatment = false
-            state.addAIFood(override, fetch: editMode, food: food, date: date)
+            state.addAIFood(override, fetch: editMode, food: food, date: date, to: destination)
         }
 
         private func handleOnAppear() {

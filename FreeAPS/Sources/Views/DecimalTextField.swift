@@ -16,6 +16,7 @@ public struct DecimalTextField: UIViewRepresentable {
     var cleanInput: Bool
     var allowDecimalSeparator: Bool
     var liveEditing: Bool // when true: update the value as the user types; when false: only update the value when the user finishes typing (closes the keyboard)
+    var font: UIFont?
 
     public init(
         _ placeholder: String,
@@ -31,7 +32,8 @@ public struct DecimalTextField: UIViewRepresentable {
         autofocus: Bool = false,
         cleanInput: Bool = true,
         allowDecimalSeparator: Bool = true,
-        liveEditing: Bool = false
+        liveEditing: Bool = false,
+        font: UIFont? = nil
     ) {
         self.placeholder = placeholder
         _value = value
@@ -48,6 +50,7 @@ public struct DecimalTextField: UIViewRepresentable {
         formatter.numberStyle = .decimal
         self.allowDecimalSeparator = allowDecimalSeparator
         self.liveEditing = liveEditing
+        self.font = font
     }
 
     private func valueAsText() -> String? {
@@ -70,6 +73,12 @@ public struct DecimalTextField: UIViewRepresentable {
         textField.delegate = context.coordinator
         textField.text = valueAsText()
         textField.placeholder = placeholder
+        if let font {
+            textField.font = font
+            textField.adjustsFontSizeToFitWidth = true
+            textField.minimumFontSize = font.pointSize / 2
+            textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
 
         textField.setContentHuggingPriority(.required, for: .vertical)
         textField.setContentCompressionResistancePriority(.required, for: .vertical)

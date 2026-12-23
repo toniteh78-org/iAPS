@@ -1306,7 +1306,7 @@ Enact a temp Basal or a temp target */
 
 "Micronutrient" = "Micronutrient";
 
-"Micronutrients" = "Micronutrients";
+"Micronutrients" = "Mikronährstoffe";
 
 "Vitamin A" = "Vitamin A";
 "Vitamin B1 (Thiamine)" = "Vitamin B1 (Thiamine)";
@@ -1344,7 +1344,7 @@ Enact a temp Basal or a temp target */
 
 "Search foods..." = "Search foods...";
 
-"Saved Foods" = "Saved Foods";
+"Saved Foods" = "Gespeichert";
 
 "Add Food Manually" = "Add Food Manually";
 
@@ -1361,7 +1361,7 @@ Enact a temp Basal or a temp target */
 
 "Food Name" = "Food Name";
 
-"Food" = "Food";
+"Food" = "Essen";
 
 "Tag name" = "Tag name";
 
@@ -1565,7 +1565,7 @@ Enact a temp Basal or a temp target */
 
 "Quick access to your frequently used foods" = "Quick access to your frequently used foods";
 
-"Food" = "Food";
+"Food" = "Essen";
 
 "Food Name" = "Food Name";
 
@@ -1578,7 +1578,7 @@ Enact a temp Basal or a temp target */
 
 "Add Food Manually" = "Add Food Manually";
 
-"Saved Foods" = "Saved Foods";
+"Saved Foods" = "Gespeichert";
 
 "United States (USDA / FDA)" = "United States (USDA / FDA)";
 
@@ -3713,7 +3713,7 @@ Enact a temp Basal or a temp target */
 /* main chart settings - toggle, controls whether to show y-axis labels (glucose) */
 "Y-axis labels" = "Y-axis labels";
 
-"Fiber" = "Fiber";
+"Fiber" = "Ballaststoffe";
 
 "Sugars" = "Sugars";
 
@@ -3995,7 +3995,7 @@ Enact a temp Basal or a temp target */
 "Discard Meal?" = "Discard Meal?";
 "Discard Meal" = "Discard Meal";
 "Nutrient" = "Nutrient";
-"Add Micronutrient" = "Add Micronutrient";
+"Add Micronutrient" = "Hinzufügen";
 "Added" = "Added";
 "%d micros" = "%d micros";
 "Fiber • %d" = "Fiber • %d";
@@ -4043,7 +4043,7 @@ Enact a temp Basal or a temp target */
 "Manual Adjustments" = "Manual Adjustments";
 "Manual entry" = "Manual entry";
 "Max Basal exceeded!" = "Max Basal exceeded!";
-"Micronutrients" = "Micronutrients";
+"Micronutrients" = "Mikronährstoffe";
 "Network error: %@" = "Network error: %@";
 "Nightscout" = "Nightscout";
 "No Patch" = "No Patch";
@@ -4179,3 +4179,36 @@ Enact a temp Basal or a temp target */
 "Original iAPS" = "Original iAPS";
 "SMB schedule" = "SMB-Zeitplan";
 "Hypo" = "Hypo";
+
+/* Food and bolus in glass */
+"Change" = "Ändern";
+"Confirm" = "Bestätigen";
+"Confirmed" = "Bestätigt";
+"Recommended" = "Empfehlung";
+"Above the maximum bolus" = "Über dem maximalen Bolus";
+"The smallest bolus is" = "Der kleinste Bolus ist";
+"Why this much?" = "Warum so viel?";
+"Give" = "Gib";
+"Give bolus" = "Bolus geben";
+"and save the food" = "und Essen speichern";
+"Save only the food" = "Nur Essen speichern";
+"Save only the glucose" = "Nur Glukose speichern";
+"from FPU" = "aus FPE";
+"Last loop" = "Letzter Loop vor";
+"Give or cancel the bolus, so that the next loop can run." = "Bolus geben oder abbrechen, damit der nächste Loop laufen kann.";
+"Save the food" = "Essen speichern";
+"the algorithm does the rest" = "den Rest macht der Algorithmus";
+"To the bolus" = "Zum Bolus";
+"Fast carbs" = "Schnelle KH";
+"treats a low, without a bolus" = "behandelt eine Hypo, ohne Bolus";
+"Save as a dish" = "Als Gericht speichern";
+"Note, fiber, vitamins" = "Notiz, Ballaststoffe, Vitamine";
+"Total, foods" = "Gesamt, Lebensmittel";
+"Photo" = "Foto";
+"Voice" = "Sprache";
+"sure" = "sicher";
+"fairly sure" = "mittel";
+"not sure" = "unsicher";
+"Favorite" = "Favorit";
+"Meal time" = "Uhrzeit";
+"Saved ones" = "Gespeichert";

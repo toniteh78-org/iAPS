@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7C3D91A2B4E65F8091A2D515 /* BolusGlassView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */; };
+		7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */; };
 		7C3D91A2B4E65F8091A2D513 /* HomeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */; };
 		7C3D91A2B4E65F8091A2D512 /* HomeHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */; };
 		7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D501 /* Glass.swift */; };
@@ -638,6 +640,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BolusGlassView.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassControls.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCards.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeHeader.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D501 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
@@ -2140,6 +2144,7 @@
 				389ECDFD2601061500D86C4F /* View+Snapshot.swift */,
 				3811DE5925C9D4D500A708ED /* ViewModifiers.swift */,
 				7C3D91A2B4E65F8091A2D501 /* Glass.swift */,
+				7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -2741,6 +2746,7 @@
 			isa = PBXGroup;
 			children = (
 				10A0C32B0DAB52726EF9B6D9 /* BolusRootView.swift */,
+				7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */,
 				BDFD165B2AE40688007F0DDA /* DefaultBolusCalcRootView.swift */,
 				BDFD16592AE40438007F0DDA /* AlternativeBolusCalcRootView.swift */,
 				19229B952AFBB84800CD91CA /* Predictions.swift */,
@@ -3635,6 +3641,7 @@
 				F2C73D642EB6603900B700AB /* MainChartConfigProvider.swift in Sources */,
 				3811DE6125C9D4D500A708ED /* ViewModifiers.swift in Sources */,
 				7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */,
+				7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */,
 				3811DEAC25C9D88300A708ED /* NightscoutManager.swift in Sources */,
 				19A910302A24BF6300C8951B /* StatsView.swift in Sources */,
 				BD7DA9A92AE06E9200601B20 /* BolusCalculatorStateModel.swift in Sources */,
@@ -3880,6 +3887,7 @@
 				F2ACC0672EF88E0A00C86FBC /* SearchResultsState.swift in Sources */,
 				69A31254F2451C20361D172F /* BolusStateModel.swift in Sources */,
 				0CEA2EA070AB041AF3E3745B /* BolusRootView.swift in Sources */,
+				7C3D91A2B4E65F8091A2D515 /* BolusGlassView.swift in Sources */,
 				1967DFC029D053AC00759F30 /* IconSelection.swift in Sources */,
 				BDFD165C2AE40688007F0DDA /* DefaultBolusCalcRootView.swift in Sources */,
 				19D4E4EB29FC6A9F00351451 /* Charts.swift in Sources */,

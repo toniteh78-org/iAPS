@@ -5,11 +5,10 @@ import SwiftUI
 struct FoodSearchView: View {
     @ObservedObject var state: FoodSearchStateModel
     let onContinue: (FoodItemDetailed, UIImage?, Date?) -> Void
+    let onSave: (FoodItemDetailed, UIImage?, Date?) -> Void
     let onHypoTreatment: ((FoodItemDetailed, UIImage?, Date?) -> Void)?
     let onPersist: (FoodItemDetailed) -> Void
     let onDelete: (FoodItemDetailed) -> Void
-    let continueButtonLabelKey: LocalizedStringKey
-    let hypoTreatmentButtonLabelKey: LocalizedStringKey
 
     private var foodSearchFullScreenRoute: Binding<FoodSearchFullScreenRoute?> {
         Binding(
@@ -31,13 +30,14 @@ struct FoodSearchView: View {
             onContinue: { totalMeal, selectedTime in
                 onContinue(totalMeal, state.aiAnalysisRequest?.image, selectedTime)
             },
+            onSave: { totalMeal, selectedTime in
+                onSave(totalMeal, state.aiAnalysisRequest?.image, selectedTime)
+            },
             onHypoTreatment: onHypoTreatment != nil ? { totalMeal, selectedTime in
                 onHypoTreatment?(totalMeal, state.aiAnalysisRequest?.image, selectedTime)
             } : nil,
             onPersist: onPersist,
-            onDelete: onDelete,
-            continueButtonLabelKey: continueButtonLabelKey,
-            hypoTreatmentButtonLabelKey: hypoTreatmentButtonLabelKey
+            onDelete: onDelete
         )
         .fullScreenCover(item: foodSearchFullScreenRoute) { route in
             switch route {

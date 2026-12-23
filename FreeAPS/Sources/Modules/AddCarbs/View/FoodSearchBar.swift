@@ -7,11 +7,15 @@ struct FoodSearchBar: View {
     @ObservedObject var state: FoodSearchStateModel
     @State private var showPhotoPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem?
-    @FocusState private var isTextFieldFocused: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    private var theme: AppTheme { AppTheme(palette, colorScheme) }
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 if state.showSavedFoods {
                     Image(systemName: FoodItemSource.database.icon)
                         .font(.system(size: 18, weight: .medium))
@@ -38,12 +42,7 @@ struct FoodSearchBar: View {
                         .font(.system(size: 18, weight: .medium))
                         .foregroundColor(state.isBarcode ? .blue.opacity(0.5) : (state.aiTextAnalysis ? .purple : .blue))
                         .frame(width: 36, height: 36)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(
-                                    (state.aiTextAnalysis ? Color.purple : Color.blue).opacity(0.12)
-                                )
-                        )
+                        .glassCapsule(tint: state.aiTextAnalysis ? .purple : .blue, strength: 0.2)
                     }
                     .buttonStyle(PlainButtonStyle())
                 }
@@ -62,7 +61,7 @@ struct FoodSearchBar: View {
                                                 NSLocalizedString("Search foods...", comment: "")
                                         )
                                 )
-                                .foregroundStyle(.secondary.opacity(0.5))
+                                .foregroundStyle(theme.secondary)
                                 Spacer()
                             }
                         }
@@ -92,158 +91,85 @@ struct FoodSearchBar: View {
                         .buttonStyle(PlainButtonStyle())
                     }
                 }
-                .padding(.horizontal, 14)
+                .padding(.trailing, 14)
                 .padding(.vertical, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color(.systemGray5))
-                )
             }
+            .padding(.leading, 5)
+            .glassCapsule()
 
             if !state.showSavedFoods, state.latestMultipleSelectSearch == nil {
-                HStack(spacing: 10) {
-                    if state.showingFoodSearch {
-                        backButton
+                HStack(spacing: 7) {
+                    tile("New", FoodItemSource.manual.icon, .green) {
+                        state.showManualEntry = true
+                        state.showingFoodSearch = true
                     }
 
-                    Spacer()
-
-                    HStack(spacing: 10) {
-                        Button {
-                            UIApplication.shared.endEditing()
-                            state.showingSettings = true
-                        }
-                        label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundColor(.secondary.opacity(0.5))
-                                .frame(width: 46, height: 46)
-                        }
-                        .buttonStyle(PlainButtonStyle())
-
-                        Button {
-                            UIApplication.shared.endEditing()
-                            state.showManualEntry = true
+                    tile("Saved ones", FoodItemSource.database.icon, .orange) {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            state.showSavedFoods = true
                             state.showingFoodSearch = true
-                        } label: {
-                            Image(systemName: FoodItemSource.manual.icon)
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundColor(.green)
-                                .frame(width: 46, height: 46)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(Color.green.opacity(0.12))
-                                )
                         }
-                        .buttonStyle(PlainButtonStyle())
+                    }
 
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.3)) {
+                    tile("Barcode", FoodItemSource.barcode.icon, .blue) {
+                        state.showingFoodSearch = true
+                        state.foodSearchRoute = .barcodeScanner
+                    }
+
+                    if rootState.ai {
+                        tileLabel("Photo", "camera.fill", .purple)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
                                 UIApplication.shared.endEditing()
-                                state.showSavedFoods = true
+                                state.foodSearchRoute = .camera
                                 state.showingFoodSearch = true
                             }
-                        } label: {
-                            Image(systemName: FoodItemSource.database.icon)
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundColor(.orange)
-                                .frame(width: 46, height: 46)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(Color.orange.opacity(0.12))
-                                )
-                        }
-                        .buttonStyle(PlainButtonStyle())
-
-                        Button {
-                            UIApplication.shared.endEditing()
-                            state.showingFoodSearch = true
-                            state.foodSearchRoute = .barcodeScanner
-                        } label: {
-                            Image(systemName: FoodItemSource.barcode.icon)
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundColor(.blue)
-                                .frame(width: 46, height: 46)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(Color.blue.opacity(0.12))
-                                )
-                        }
-                        .buttonStyle(PlainButtonStyle())
-
-                        if rootState.ai {
-                            Image(systemName: "camera.fill")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundColor(.purple)
-                                .frame(width: 46, height: 46)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(Color.purple.opacity(0.12))
-                                )
-                                .contentShape(Rectangle())
-                                .onTapGesture {
+                            .contextMenu {
+                                Button {
                                     UIApplication.shared.endEditing()
                                     state.foodSearchRoute = .camera
                                     state.showingFoodSearch = true
+                                } label: {
+                                    Label("Take Photo", systemImage: "camera")
                                 }
-                                .contextMenu {
-                                    Button {
-                                        UIApplication.shared.endEditing()
-                                        state.foodSearchRoute = .camera
-                                        state.showingFoodSearch = true
-                                    } label: {
-                                        Label("Take Photo", systemImage: "camera")
-                                    }
 
-                                    Button {
-                                        UIApplication.shared.endEditing()
-                                        showPhotoPicker = true
-                                        state.showingFoodSearch = true
-                                    } label: {
-                                        Label("Choose from Library", systemImage: "photo.on.rectangle")
-                                    }
-
-                                    Divider()
-
-                                    Button {
-                                        UIApplication.shared.endEditing()
-                                        state.forceShowCommentForNextImage = true
-                                        state.foodSearchRoute = .camera
-                                        state.showingFoodSearch = true
-                                    } label: {
-                                        Label("Photo (+ comment)", systemImage: "camera.badge.ellipsis")
-                                    }
-
-                                    Button {
-                                        UIApplication.shared.endEditing()
-                                        state.forceShowCommentForNextImage = true
-                                        showPhotoPicker = true
-                                        state.showingFoodSearch = true
-                                    } label: {
-                                        Label("Library (+ comment)", systemImage: "square.and.pencil")
-                                    }
+                                Button {
+                                    UIApplication.shared.endEditing()
+                                    showPhotoPicker = true
+                                    state.showingFoodSearch = true
+                                } label: {
+                                    Label("Choose from Library", systemImage: "photo.on.rectangle")
                                 }
-                                .photosPicker(
-                                    isPresented: $showPhotoPicker,
-                                    selection: $selectedPhotoItem,
-                                    matching: .images
-                                )
 
-                            Button {
-                                UIApplication.shared.endEditing()
-                                state.foodSearchRoute = .voiceInput
-                                state.showingFoodSearch = true
-                            } label: {
-                                Image(systemName: "mic.fill")
-                                    .font(.system(size: 20, weight: .medium))
-                                    .foregroundColor(.indigo)
-                                    .frame(width: 46, height: 46)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(Color.indigo.opacity(0.12))
-                                    )
+                                Divider()
+
+                                Button {
+                                    UIApplication.shared.endEditing()
+                                    state.forceShowCommentForNextImage = true
+                                    state.foodSearchRoute = .camera
+                                    state.showingFoodSearch = true
+                                } label: {
+                                    Label("Photo (+ comment)", systemImage: "camera.badge.ellipsis")
+                                }
+
+                                Button {
+                                    UIApplication.shared.endEditing()
+                                    state.forceShowCommentForNextImage = true
+                                    showPhotoPicker = true
+                                    state.showingFoodSearch = true
+                                } label: {
+                                    Label("Library (+ comment)", systemImage: "square.and.pencil")
+                                }
                             }
-                            .buttonStyle(PlainButtonStyle())
+                            .photosPicker(
+                                isPresented: $showPhotoPicker,
+                                selection: $selectedPhotoItem,
+                                matching: .images
+                            )
+
+                        tile("Voice", "mic.fill", .indigo) {
+                            state.foodSearchRoute = .voiceInput
+                            state.showingFoodSearch = true
                         }
                     }
                 }
@@ -262,13 +188,35 @@ struct FoodSearchBar: View {
         }
     }
 
-    private var backButton: some View {
-        Button(action: { state.showingFoodSearch = false }) {
-            HStack {
-                Image(systemName: "chevron.left")
-                    .resizable()
-                    .frame(width: 12, height: 20)
-            }
+    private func tile(
+        _ title: LocalizedStringKey,
+        _ icon: String,
+        _ color: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            UIApplication.shared.endEditing()
+            action()
+        } label: {
+            tileLabel(title, icon, color)
         }
+        .buttonStyle(.plain)
+    }
+
+    private func tileLabel(_ title: LocalizedStringKey, _ icon: String, _ color: Color) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 19, weight: .medium))
+                .frame(height: 22)
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 3)
+        .frame(maxWidth: .infinity, minHeight: 58)
+        .glassCard(18, tint: color, strength: 0.18)
+        .contentShape(Rectangle())
     }
 }

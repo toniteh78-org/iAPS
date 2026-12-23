@@ -17,6 +17,9 @@ struct FoodItemsSelectorView: View {
 
     @State private var selectedTags: Set<String> = []
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
     // All tags from all food items in this selector
     private var allExistingTags: Set<String> {
         Set(searchResult.foodItems.flatMap { $0.tags ?? [] })
@@ -134,39 +137,42 @@ struct FoodItemsSelectorView: View {
                             .padding(.vertical, 8)
                         }
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                        .listRowBackground(useTransparentBackground ? Color.clear : Color(.systemBackground))
+                        .listRowBackground(Color.clear)
                     }
 
                     ForEach(Array(filteredFoodItems.enumerated()), id: \.element.id) { index, foodItem in
                         if foodItem.name.isNotEmpty {
-                            FoodItemsSelectorItemRow(
-                                foodItem: foodItem,
-                                onAdd: {
-                                    onFoodItemSelected(foodItem)
-                                },
-                                onRemove: {
-                                    onFoodItemRemoved(foodItem)
-                                },
-                                isAdded: isItemAdded(foodItem),
-                                isFirst: index == 0,
-                                isLast: index == filteredFoodItems.count - 1,
-                                useTransparentBackground: useTransparentBackground,
-                                onPersist: onPersist,
-                                onDelete: onDelete,
-                                onImageSearch: onImageSearch,
-                                allExistingTags: allExistingTags
-                            )
-                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                            .listRowSeparator(.hidden, edges: .top)
-                            .listRowSeparator(
-                                index != filteredFoodItems.count - 1 ? .visible : .hidden,
-                                edges: .bottom
-                            )
-                            .listRowBackground(useTransparentBackground ? Color.clear : Color(.systemGray6))
+                            Section {
+                                FoodItemsSelectorItemRow(
+                                    foodItem: foodItem,
+                                    onAdd: {
+                                        onFoodItemSelected(foodItem)
+                                    },
+                                    onRemove: {
+                                        onFoodItemRemoved(foodItem)
+                                    },
+                                    isAdded: isItemAdded(foodItem),
+                                    isFirst: index == 0,
+                                    isLast: index == filteredFoodItems.count - 1,
+                                    useTransparentBackground: useTransparentBackground,
+                                    onPersist: onPersist,
+                                    onDelete: onDelete,
+                                    onImageSearch: onImageSearch,
+                                    allExistingTags: allExistingTags
+                                )
+                                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(
+                                    isItemAdded(foodItem) ? AppTheme(palette, colorScheme).inRange.opacity(0.24) :
+                                        AppTheme(palette, colorScheme).row
+                                )
+                            }
                         }
                     }
                 }
-                .listStyle(.plain)
+                .listStyle(.insetGrouped)
+                .listSectionSpacing(8)
+                .contentMargins(.top, 2, for: .scrollContent)
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.immediately)
             }
@@ -226,7 +232,7 @@ private struct FoodItemsSelectorItemRow: View {
                     }) {
                         if isSavingImage {
                             RoundedRectangle(cornerRadius: 8)
-                                .fill(Color(.systemGray5))
+                                .fill(Color.secondary.opacity(0.14))
                                 .frame(width: 60, height: 60)
                                 .overlay(
                                     ProgressView()
@@ -241,7 +247,7 @@ private struct FoodItemsSelectorItemRow: View {
                                 )
                         } else {
                             RoundedRectangle(cornerRadius: 8)
-                                .fill(Color(.systemGray5))
+                                .fill(Color.secondary.opacity(0.14))
                                 .frame(width: 60, height: 60)
                                 .overlay(
                                     VStack(spacing: 2) {
@@ -351,7 +357,6 @@ private struct FoodItemsSelectorItemRow: View {
         }
         .padding(.top, isFirst ? 8 : 0)
         .padding(.bottom, isLast ? 8 : 0)
-        .background(useTransparentBackground ? Color.clear : Color(.systemGray6))
         .when(onPersist != nil) { view in
             view.swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button {

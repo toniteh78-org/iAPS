@@ -31,7 +31,7 @@
 "Meal Summary" = "Обобщение на храненето";
 "Add Meal" = "Добави хранене";
 "Calculations" = "Изчисления";
-"Fatty Meal" = "Мазна храна";
+"Fatty Meal" = "Мазно ядене";
 "Hypo Treatment" = "Корекция на хипо";
 "Carbs and previous insulin are included in the eventual glucose prediction." = "Въглехидратите и предишният инсулин са включени в прогнозата за глюкозата.";
 "Continue" = "Продължи";
@@ -1440,3 +1440,36 @@
 "Original iAPS" = "Оригинални iAPS";
 "SMB schedule" = "SMB по график";
 "Hypo" = "Хипо";
+
+/* Food and bolus in glass */
+"Change" = "Промени";
+"Confirm" = "Потвърди";
+"Confirmed" = "Потвърден";
+"Recommended" = "Препоръка";
+"Above the maximum bolus" = "Над максималния болус";
+"The smallest bolus is" = "Най-малкият болус е";
+"Why this much?" = "Защо толкова?";
+"Give" = "Дай";
+"Give bolus" = "Дай болус";
+"and save the food" = "и запази храната";
+"Save only the food" = "Запази само храната";
+"Save only the glucose" = "Запази само глюкозата";
+"from FPU" = "от FPU";
+"Last loop" = "Последен цикъл преди";
+"Give or cancel the bolus, so that the next loop can run." = "Дай или откажи болуса, за да тръгне следващият цикъл.";
+"Save the food" = "Запази храната";
+"the algorithm does the rest" = "алгоритъмът поема останалото";
+"To the bolus" = "Към болуса";
+"Fast carbs" = "Бързи въглехидрати";
+"treats a low, without a bolus" = "лекуваш ниска, без болус";
+"Save as a dish" = "Запази като ястие";
+"Note, fiber, vitamins" = "Бележка, фибри, витамини";
+"Total, foods" = "Общо, храни";
+"Photo" = "Снимка";
+"Voice" = "Глас";
+"sure" = "сигурно";
+"fairly sure" = "средно";
+"not sure" = "несигурно";
+"Favorite" = "Любима";
+"Meal time" = "Час";
+"Saved ones" = "Запазени";
