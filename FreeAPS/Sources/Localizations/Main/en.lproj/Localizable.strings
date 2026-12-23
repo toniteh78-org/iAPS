@@ -4161,3 +4161,8 @@ Enact a temp Basal or a temp target */
 "expected" = "expected";
 "Refresh Live Activity" = "Refresh Live Activity";
 "Starts the glucose card on the lock screen again. iOS removes it after 8 hours." = "Starts the glucose card on the lock screen again. iOS removes it after 8 hours.";
+
+/* Home */
+"every" = "every";
+"no end" = "no end";
+"left" = "left";

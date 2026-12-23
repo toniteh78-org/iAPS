@@ -373,12 +373,12 @@
 "Micronutrient" = "Микронутриент";
 "Micronutrients" = "Микронутриенти";
 "Vitamin A" = "Витамин A";
-"Vitamin B1 (Thiamine)" = "Витамин B1 (тиамин)";
-"Vitamin B2 (Riboflavin)" = "Витамин B2 (рибофлавин)";
-"Vitamin B3 (Niacin)" = "Витамин B3 (ниацин)";
-"Vitamin B5 (Pantothenic Acid)" = "Витамин B5 (пантотенова киселина)";
+"Vitamin B1 (Thiamine)" = "Витамин B1";
+"Vitamin B2 (Riboflavin)" = "Витамин B2";
+"Vitamin B3 (Niacin)" = "Витамин B3";
+"Vitamin B5 (Pantothenic Acid)" = "Витамин B5";
 "Vitamin B6" = "Витамин B6";
-"Vitamin B7 (Biotin)" = "Витамин B7 (биотин)";
+"Vitamin B7 (Biotin)" = "Витамин B7";
 "Vitamin B9 (Folate)" = "Витамин B9 (фолат)";
 "Vitamin B12" = "Витамин B12";
 "Vitamin C" = "Витамин C";
@@ -391,7 +391,7 @@
 "Potassium" = "Калий";
 "Zinc" = "Цинк";
 "Phosphorus" = "Фосфор";
-"Copper" = "Мед";
+"Copper" = "Мед (Cu)";
 "Manganese" = "Манган";
 "Selenium" = "Селен";
 "Iodine" = "Йод";
@@ -1473,3 +1473,10 @@
 "Favorite" = "Любима";
 "Meal time" = "Час";
 "Saved ones" = "Запазени";
+
+/* Home */
+"every" = "на";
+"no end" = "без край";
+"left" = "още";
+"mg" = "мг";
+"µg" = "мкг";

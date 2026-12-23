@@ -17,12 +17,13 @@ struct DotInfo {
     let textRect: CGRect?
 }
 
-/// One bolus in the strip under the curve
-struct InsulinBar {
+/// One bolus along the curve
+struct InsulinMark {
     let rect: CGRect
     let isSMB: Bool
-    let text: String?
-    let textCenter: CGPoint
+    let amount: Decimal
+    var text: String?
+    var textRect: CGRect?
 }
 
 struct AnnouncementDot {
@@ -50,15 +51,15 @@ struct GlucosePeak {
 
 enum ChartConfig {
     static let endID = "End"
-    static let basalHeight: CGFloat = 22
-    static let topYPadding: CGFloat = 16
+    static let basalHeight: CGFloat = 28 // hangs from the top
+    static let topYPadding: CGFloat = 64 // the basal and the boluses above a high glucose
     static let bottomPadding: CGFloat = 20 // the hours
-    static let insulinPanelHeight: CGFloat = 48 // basal and boluses
     static let activityChartHeight: CGFloat = 42 // active insulin and carbs
-    static let panelGap: CGFloat = 6
-    static let glucoseGap: CGFloat = 10 // between the curve and the strips
-    static let mainChartBottomPadding: CGFloat = bottomPadding + insulinPanelHeight + glucoseGap
-    static let mainChartBottomPaddingWithActivity: CGFloat = mainChartBottomPadding + activityChartHeight + panelGap
+    static let glucoseGap: CGFloat = 28 // room for the carbs under the curve
+    static let mainChartBottomPadding: CGFloat = bottomPadding + glucoseGap
+    static let mainChartBottomPaddingWithActivity: CGFloat = mainChartBottomPadding + activityChartHeight
+    static let insulinOffset: CGFloat = 12
+    static let bolusHeight: CGFloat = 28
     static let labelWidth: CGFloat = 32
     static let cobChartHeight: CGFloat = activityChartHeight
     static let minAdditionalWidth: CGFloat = 150
@@ -294,16 +295,19 @@ struct MainChartCanvas: View {
     /// The names stay in place while the chart is moved.
     private var panelTitles: some View {
         ZStack(alignment: .topLeading) {
-            HStack(spacing: 6) {
-                Text("Basal").foregroundStyle(theme.insulinText)
-                Text(verbatim: "SMB").foregroundStyle(theme.profileText)
-            }
-            .offset(x: 6, y: geom.insulinPanelTop + 3)
+            // Beside the chart, so it never lies on the basal
+            Text("Basal")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(theme.insulinText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: ChartConfig.labelWidth)
+                .offset(x: geom.fullSize.width + 1, y: 2)
 
             if data.showInsulinActivity || data.showCobChart {
                 Text("Active")
                     .foregroundStyle(theme.secondary)
-                    .offset(x: 6, y: geom.insulinPanelTop + ChartConfig.insulinPanelHeight + ChartConfig.panelGap + 3)
+                    .offset(x: 6, y: geom.activePanelTop + 3)
             }
         }
         .font(.system(size: 10.5, weight: .semibold))
@@ -316,7 +320,7 @@ struct MainChartCanvas: View {
                 ZStack(alignment: .top) {
                     tempTargetsView.drawingGroup()
                     overridesView.drawingGroup()
-                    insulinPanel
+                    basalView
                     mainView.id(ChartConfig.endID)
                         .drawingGroup()
                         /* .onChange(of: data.glucose) { _ in
@@ -378,11 +382,9 @@ struct MainChartCanvas: View {
                 }
             }
 
-            panelGround(top: geom.insulinPanelTop, height: ChartConfig.insulinPanelHeight)
-
             if data.showInsulinActivity || data.showCobChart, data.secondaryChartBackdrop {
                 panelGround(
-                    top: geom.insulinPanelTop + ChartConfig.insulinPanelHeight + ChartConfig.panelGap,
+                    top: geom.activePanelTop,
                     height: ChartConfig.activityChartHeight
                 )
             }
@@ -445,57 +447,6 @@ struct MainChartCanvas: View {
         }
     }
 
-    private var insulinPanel: some View {
-        ZStack(alignment: .topLeading) {
-            basalView
-                .offset(y: geom.insulinPanelTop + ChartConfig.insulinPanelHeight - ChartConfig.basalHeight)
-
-            barsPath(smb: false).fill(theme.insulin)
-            barsPath(smb: true).fill(theme.profile)
-
-            ForEach(geom.insulinBars.indices, id: \.self) { index in
-                let bar = geom.insulinBars[index]
-                if let text = bar.text {
-                    Text(text)
-                        .font(geom.bolusFont)
-                        .fontWeight(bar.isSMB ? .regular : .bold)
-                        .foregroundStyle(bar.isSMB ? theme.profileText : theme.insulinText)
-                        .fixedSize()
-                        .position(bar.textCenter)
-                }
-            }
-
-            if geom.smbSummary.number > 0 {
-                Text(verbatim: smbText)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(theme.profileText)
-                    .fixedSize()
-                    .offset(
-                        x: max(geom.currentTimeX, geom.tempBasalPath.boundingRect.maxX) + 6,
-                        y: geom.insulinPanelTop + ChartConfig.insulinPanelHeight / 2 - 8
-                    )
-            }
-        }
-        .frame(
-            width: geom.fullGlucoseWidth + geom.additionalWidth,
-            height: geom.fullSize.height,
-            alignment: .topLeading
-        )
-    }
-
-    private func barsPath(smb: Bool) -> Path {
-        Path { path in
-            for bar in geom.insulinBars where bar.isSMB == smb {
-                path.addRoundedRect(in: bar.rect, cornerSize: CGSize(width: 1.5, height: 1.5))
-            }
-        }
-    }
-
-    private var smbText: String {
-        let units = glucoseFormatter.string(from: geom.smbSummary.units as NSNumber) ?? ""
-        return "\(geom.smbSummary.number) SMB · \(units)" + NSLocalizedString(" U", comment: "Insulin unit")
-    }
-
     private var basalView: some View {
         ZStack {
             geom.tempBasalPath.fill(theme.insulin.opacity(0.35))
@@ -507,6 +458,9 @@ struct MainChartCanvas: View {
             width: geom.fullGlucoseWidth + geom.additionalWidth,
             height: ChartConfig.basalHeight
         )
+        // hangs from the top
+        .scaleEffect(x: 1, y: -1)
+        .drawingGroup()
     }
 
     private var mainView: some View {
@@ -878,17 +832,42 @@ struct MainChartCanvas: View {
         .stroke(Color.secondary, lineWidth: 0.5)
     }
 
-    /// Circles on the curve, for those who have turned the bars off
+    /// SMBs are violet, the boluses given by hand are blue
     private var bolusView: some View {
         ZStack {
-            geom.bolusPath.fill(theme.insulin)
-            geom.bolusPath.stroke(theme.label, lineWidth: 0.3)
+            insulinPath(smb: false).fill(theme.insulin)
+            insulinPath(smb: false).stroke(theme.label.opacity(0.5), lineWidth: 0.3)
+            insulinPath(smb: true).fill(theme.profile)
+            insulinPath(smb: true).stroke(theme.label.opacity(0.5), lineWidth: 0.3)
 
-            ForEach(geom.bolusDots, id: \.rect.minX) { info in
-                if let string = info.text, let textRect = info.textRect {
-                    Text(string)
+            ForEach(geom.insulinMarks.indices, id: \.self) { index in
+                let mark = geom.insulinMarks[index]
+                if let text = mark.text, let textRect = mark.textRect {
+                    Text(text)
                         .font(geom.bolusFont)
-                        .position(CGPoint(x: textRect.midX, y: textRect.midY))
+                        .fontWeight(mark.isSMB ? .regular : .bold)
+                        .foregroundStyle(mark.isSMB ? theme.profileText : theme.insulinText)
+                        .fixedSize()
+                        .rotationEffect(.degrees(mark.isSMB && data.useInsulinBars ? -90 : 0))
+                        .position(x: textRect.midX, y: textRect.midY)
+                }
+            }
+        }
+    }
+
+    private func insulinPath(smb: Bool) -> Path {
+        Path { path in
+            for mark in geom.insulinMarks where mark.isSMB == smb {
+                let rect = mark.rect
+                if data.useInsulinBars {
+                    path.move(to: CGPoint(x: rect.midX, y: rect.maxY + ChartConfig.pointSizeHeight))
+                    path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+                    path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+                    path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+                    path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+                    path.closeSubpath()
+                } else {
+                    path.addEllipse(in: rect)
                 }
             }
         }

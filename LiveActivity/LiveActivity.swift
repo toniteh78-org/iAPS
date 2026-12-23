@@ -90,12 +90,14 @@ private struct DynamicIslandCompactGlucoseView: View {
 
                 if showsTrend, !context.state.isOld(context.isStale), let direction = context.state.direction {
                     Text(String(direction.prefix(1)))
-                        .scaleEffect(x: 0.75, y: 0.75, anchor: .leading)
+                        .scaleEffect(x: 0.85, y: 0.85, anchor: .leading)
                 }
             }
             .foregroundStyle(context.state.glucoseColor(context.isStale))
         }
-        .fontWidth(.compressed)
+        // As large as the clock beside it. Narrow only when the system says that the room is small.
+        .font(.system(size: 18, weight: .bold))
+        .fontWidth(centersInLimitedWidth ? .compressed : .standard)
         .lineLimit(1)
         .minimumScaleFactor(0.65)
         .frame(width: centersInLimitedWidth ? 34 : nil, alignment: .center)

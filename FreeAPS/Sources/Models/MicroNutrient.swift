@@ -124,6 +124,8 @@ extension MicroNutrient {
         case .iodine,
              .selenium,
              .vitaminA,
+             .vitaminB7,
+             .vitaminB9,
              .vitaminB12,
              .vitaminD,
              .vitaminK:
@@ -249,7 +251,7 @@ extension MicroNutrient {
     ///
     /// Canonical units:
     /// - mg for most nutrients
-    /// - µg for selenium, iodine, A, B12, D, K
+    /// - µg for selenium, iodine, A, B7, B9, B12, D, K
     /// - g for salt
     func normalized(
         value: Decimal,

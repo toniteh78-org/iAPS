@@ -14,13 +14,12 @@ extension Home {
         @State var showCancelTTAlert = false
         @State var showExpirationAlert = false
         @State var triggerUpdate = false
-        @State var animateLoop = Date.distantPast
         @State var animateTIR = Date.distantPast
         @State var showBolusActiveAlert = false
         @State var displayAutoHistory = false
         @State var displayDynamicHistory = false
-        /// 0: the top is seen, 1: the glucose is scrolled away, 2: the bolus card too
-        @State private var scrollZone = 0
+        /// Not observed here: only the small header follows it, so scrolling does not rebuild the whole screen
+        @State private var scrollZone = HomeScrollZone()
 
         @Environment(\.managedObjectContext) var moc
         @Environment(\.sizeCategory) private var fontSize
@@ -295,33 +294,36 @@ extension Home {
             .onTapGesture { openPump() }
         }
 
+        /// The same three values are always at the same place. An active profile has a row of its own above them.
         private var infoRow: some View {
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Text("Basal").font(.system(size: 13.5, weight: .medium)).foregroundStyle(theme.secondary)
-                    Text(tempBasalString).font(.system(size: 16, weight: .bold)).foregroundStyle(theme.insulinText)
+            VStack(spacing: 8) {
+                if let row = activeRow { row }
+                HStack(alignment: .top, spacing: 8) {
+                    column(
+                        NSLocalizedString("Basal", comment: ""), tempBasalString, theme.insulinText, .leading
+                    )
+                    column("ISF", "÷ " + ratioText, theme.ratio, .center)
+                    column(
+                        NSLocalizedString("Expected", comment: ""), eventualText, theme.label, .trailing
+                    )
                 }
-                if let chip = activeChip {
-                    Spacer(minLength: 2)
-                    chip
-                    Spacer(minLength: 2)
-                } else {
-                    Spacer(minLength: 2)
-                    Text(verbatim: "÷ " + ratioText)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(theme.ratio)
-                    Spacer(minLength: 2)
-                }
-                eventual
+                .padding(.horizontal, 8)
+            }
+            .padding(8)
+            .glassCard(18)
+            .contentShape(Rectangle())
+            // The history of the ratio opens from the whole line
+            .onTapGesture { openRatioHistory() }
+        }
+
+        private func column(_ title: String, _ value: String, _ color: Color, _ alignment: HorizontalAlignment) -> some View {
+            VStack(alignment: alignment, spacing: 1) {
+                Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(theme.secondary)
+                Text(value).font(.system(size: 16.5, weight: .bold)).foregroundStyle(color)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .glassCard(18)
-            .contentShape(Rectangle())
-            // The history of the ratio opens from the whole line, it is there also when a profile takes its place
-            .onTapGesture { openRatioHistory() }
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
         }
 
         private var ratioText: String {
@@ -344,50 +346,86 @@ extension Home {
         }
 
         /// The active profile, or else the temporary target
-        private var activeChip: AnyView? {
+        private var activeRow: AnyView? {
             if let override = fetchedPercent.first, override.enabled {
-                return chip(
+                return profileRow(
                     systemImage: "person.fill",
                     text: profileText(override),
                     combined: fetchedProfiles.contains { $0.id == override.succeeding } && override.succeeding != nil,
                     color: theme.profile,
-                    textColor: theme.profileText
+                    textColor: theme.profileText,
+                    end: overrideEnd(override),
+                    showsTime: true
                 ) { state.showModal(for: .overrideProfilesConfig) }.asAny()
             }
             if let target = state.tempTarget {
-                return chip(
+                return profileRow(
                     systemImage: "target",
                     text: target.displayNameWithEndTime,
                     combined: false,
                     color: theme.inRange,
-                    textColor: theme.inRangeText
+                    textColor: theme.inRangeText,
+                    end: nil,
+                    showsTime: false
                 ) { state.showModal(for: .addTempTarget) }.asAny()
             }
             return nil
         }
 
-        private func chip(
+        private func overrideEnd(_ override: Override) -> Date? {
+            let minutes = Double(truncating: override.duration ?? 0)
+            guard !override.indefinite, minutes > 0, let start = override.date else { return nil }
+            return start.addingTimeInterval(minutes * 60)
+        }
+
+        private func profileRow(
             systemImage: String,
             text: String,
             combined: Bool,
             color: Color,
             textColor: Color,
+            end: Date?,
+            showsTime: Bool,
             action: @escaping () -> Void
         ) -> some View {
             Button(action: action) {
-                HStack(spacing: 5) {
-                    Image(systemName: systemImage).font(.system(size: 12, weight: .semibold))
-                    Text(text).font(.system(size: 13.5, weight: .bold))
+                HStack(spacing: 7) {
+                    Image(systemName: systemImage).font(.system(size: 15, weight: .semibold)).foregroundStyle(textColor)
+                    Text(text)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(theme.label)
+                        .layoutPriority(1)
                     if combined {
-                        Image(systemName: "person.2.fill").font(.system(size: 11))
+                        Image(systemName: "person.2.fill").font(.system(size: 12)).foregroundStyle(textColor)
+                    }
+                    Spacer(minLength: 6)
+                    if showsTime {
+                        TimelineView(.everyMinute) { timeline in
+                            Text(timeLeft(end, timeline.date))
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(textColor)
+                        }
                     }
                 }
-                .foregroundStyle(textColor)
-                .padding(.horizontal, 10)
-                .frame(height: 32)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 13)
+                .frame(maxWidth: .infinity, minHeight: 36)
                 .glassCapsule(tint: color, strength: 0.34)
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+        }
+
+        private func timeLeft(_ end: Date?, _ now: Date) -> String {
+            guard let end else { return NSLocalizedString("no end", comment: "An override without an end") }
+            let minutes = max(Int((end.timeIntervalSince(now) / 60).rounded(.up)), 0)
+            let hour = " " + NSLocalizedString("h", comment: "abbreviation for hours")
+            let minute = " " + NSLocalizedString("min", comment: "Short form for minutes")
+            let time = minutes >= 60 ?
+                "\(minutes / 60)" + hour + (minutes % 60 > 0 ? " \(minutes % 60)" + minute : "") :
+                "\(minutes)" + minute
+            return NSLocalizedString("left", comment: "Before the time that is left") + " " + time
         }
 
         private func profileText(_ override: Override) -> String {
@@ -398,7 +436,7 @@ extension Home {
                     return NSLocalizedString("Hypo", comment: "Short name of the hypo treatment profile")
                 }
                 if let name = profile.name, name != "EMPTY", !name.isEmpty, name != "\u{0022}\u{0022}" {
-                    return String(name.prefix(15)) + (override.percentage != 100 ? " " + percent : "")
+                    return name + (override.percentage != 100 && !name.contains(percent) ? " " + percent : "")
                 }
             }
             if override.percentage != 100 { return percent }
@@ -453,24 +491,15 @@ extension Home {
                 low: state.data.lowGlucose,
                 high: state.data.highGlucose,
                 loops: state.loopStatistics.0,
-                loopPercent: state.loopStatistics.2
+                loopPercent: state.loopStatistics.2,
+                interval: state.loopStatistics.3
             )
-            .blur(radius: animateTIRView ? 2 : 0)
+            .modifier(HomeBusyBlur(isOn: animateTIRView))
             .overlay { if animateTIRView { animation.asAny() } }
             .onTapGesture {
                 timeIsNowTIR()
                 state.showModal(for: .statistics)
             }
-        }
-
-        private var loopsCard: some View {
-            HomeLoopsCard(statistics: state.loopStatistics)
-                .blur(radius: animateLoopView ? 2.5 : 0)
-                .overlay { if animateLoopView { animation.asAny() } }
-                .onTapGesture {
-                    timeIsNowLoop()
-                    state.showModal(for: .statistics)
-                }
         }
 
         private var insulinCard: some View {
@@ -497,9 +526,9 @@ extension Home {
         }
 
         /// The small header, when the large one is scrolled away. A running bolus can always be stopped.
-        @ViewBuilder private var pinnedHeader: some View {
-            let bolusIsPinned = scrollZone > 1 && state.bolusProgress != nil && state.bolusAmount != nil
-            let glucoseIsPinned = scrollZone > 0 && !state.skipGlucoseChart
+        @ViewBuilder private func pinnedHeader(_ zone: Int) -> some View {
+            let bolusIsPinned = zone > 1 && state.bolusProgress != nil && state.bolusAmount != nil
+            let glucoseIsPinned = zone > 0 && !state.skipGlucoseChart
 
             if bolusIsPinned || glucoseIsPinned {
                 VStack(spacing: 8) {
@@ -522,6 +551,21 @@ extension Home {
                     )
                     .ignoresSafeArea(edges: .top)
                 }
+                .transition(.opacity)
+            } else if scrollZone.isScrolled {
+                // Under the clock and the battery, so the cards don't run through them
+                LinearGradient(
+                    stops: [
+                        .init(color: theme.page, location: 0),
+                        .init(color: theme.page.opacity(0.94), location: 0.8),
+                        .init(color: theme.page.opacity(0), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .top)
+                .frame(height: 8)
+                .allowsHitTesting(false)
                 .transition(.opacity)
             }
         }
@@ -573,16 +617,8 @@ extension Home {
             return !aisf.autoisf
         }
 
-        private var animateLoopView: Bool {
-            -1 * animateLoop.timeIntervalSinceNow < 1.5
-        }
-
         private var animateTIRView: Bool {
             -1 * animateTIR.timeIntervalSinceNow < 1.5
-        }
-
-        private func timeIsNowLoop() {
-            animateLoop = Date.now
         }
 
         private func timeIsNowTIR() {
@@ -604,8 +640,6 @@ extension Home {
 
                     if !state.readings.isEmpty { todayCard }
 
-                    loopsCard
-
                     if state.carbData > 0 {
                         HomeActiveCard(kind: .carbs, data: state.iobData, current: state.data.suggestion?.cob)
                     }
@@ -623,15 +657,16 @@ extension Home {
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 // Only a zone is reported, so the view is not rebuilt for every scrolled point.
                 .onGeometryChange(for: Int.self) { proxy in
-                    let position = proxy.frame(in: .named("HomeScrollView")).minY
-                    return position < -205 ? 2 : position < -110 ? 1 : 0
-                } action: { zone in
-                    withAnimation(.easeOut(duration: 0.2)) { scrollZone = zone }
+                    HomeScrollZone.band(proxy.frame(in: .named("HomeScrollView")).minY)
+                } action: { band in
+                    scrollZone.move(to: band)
                 }
             }
             .scrollIndicators(.hidden)
             .coordinateSpace(name: "HomeScrollView")
-            .overlay(alignment: .top) { pinnedHeader }
+            .overlay(alignment: .top) {
+                HomeZoneReader(zone: scrollZone) { pinnedHeader($0) }
+            }
             .background { GlassPage(kind: .home) }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -1034,5 +1069,52 @@ extension Home {
             settingsTabItem()
                 .accessibilityLabel("Settings")
         }
+    }
+}
+
+/// How far the home screen is scrolled. Between two limits nothing changes, so the header can't flicker.
+final class HomeScrollZone: ObservableObject {
+    /// 0: the top is seen, 1: the glucose is scrolled away, 2: the bolus card too
+    @Published private(set) var value = 0
+    @Published private(set) var isScrolled = false
+
+    static func band(_ position: CGFloat) -> Int {
+        if position < -240 { return 5 }
+        if position < -205 { return 4 }
+        if position < -140 { return 3 }
+        if position < -110 { return 2 }
+        return position < -12 ? 1 : 0
+    }
+
+    func move(to band: Int) {
+        let next: Int
+        switch band {
+        case 5: next = 2
+        case 4: next = max(value, 1)
+        case 3: next = 1
+        case 2: next = min(value, 1)
+        default: next = 0
+        }
+        guard next != value || isScrolled != (band > 0) else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            if next != value { value = next }
+            if isScrolled != (band > 0) { isScrolled = band > 0 }
+        }
+    }
+}
+
+private struct HomeZoneReader<Content: View>: View {
+    @ObservedObject var zone: HomeScrollZone
+    @ViewBuilder let content: (Int) -> Content
+
+    var body: some View { content(zone.value) }
+}
+
+/// No blur at all while nothing is loading
+private struct HomeBusyBlur: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn { content.blur(radius: 2) } else { content }
     }
 }

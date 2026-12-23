@@ -145,13 +145,20 @@ struct GlassSurface<S: InsettableShape>: View {
         let dark = colorScheme == .dark
         let solid = tint != nil && strength >= 0.8
 
+        // The shadow belongs to the ground alone and is drawn once with it. A shadow around the finished
+        // surface was computed anew for every frame while scrolling.
+        let shadow = ShadowStyle.drop(
+            color: dark ? .black.opacity(0.4) : Color(40, 40, 80).opacity(0.17),
+            radius: 6,
+            y: 4
+        )
+
         ZStack {
             if solid, let tint {
-                shape.fill(tint.opacity(0.92))
+                shape.fill(tint.opacity(0.92).shadow(shadow))
                 if palette == .calm { shape.fill(Color.gray.opacity(0.22)) }
             } else {
-                shape.fill(dark ? Color(tint == nil ? 58 : 32, tint == nil ? 58 : 32, tint == nil ? 72 : 40).opacity(0.78) :
-                    Color.white.opacity(tint == nil ? 0.62 : 0.82))
+                shape.fill(ground(dark).shadow(shadow))
                 if let tint, palette != .original {
                     let share = dark ? 0.14 + strength * 0.62 : strength * (palette == .calm ? 0.45 : 1)
                     shape.fill(tint.opacity(share))
@@ -182,8 +189,11 @@ struct GlassSurface<S: InsettableShape>: View {
                 lineWidth: 1
             )
         }
-        .compositingGroup()
-        .shadow(color: dark ? .black.opacity(0.35) : Color(40, 40, 80).opacity(0.13), radius: 6, y: 4)
+    }
+
+    private func ground(_ dark: Bool) -> Color {
+        guard dark else { return Color.white.opacity(tint == nil ? 0.62 : 0.82) }
+        return (tint == nil ? Color(58, 58, 72) : Color(32, 32, 40)).opacity(0.78)
     }
 }
 

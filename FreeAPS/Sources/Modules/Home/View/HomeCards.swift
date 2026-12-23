@@ -10,6 +10,8 @@ struct HomeTodayCard: View {
     let high: Decimal
     let loops: Int
     let loopPercent: Double
+    /// Average time between two loops, "5.1 min"
+    let interval: String
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appPalette) private var palette
@@ -49,7 +51,7 @@ struct HomeTodayCard: View {
             HStack(alignment: .top) {
                 Text(
                     verbatim: NSLocalizedString("Loops", comment: "") + " \(loops) · " +
-                        HomeFormat.text(Decimal(loopPercent), HomeFormat.one) + "%"
+                        HomeFormat.text(Decimal(loopPercent), HomeFormat.one) + "%" + intervalText
                 )
                 Spacer(minLength: 12)
                 Text(
@@ -66,6 +68,14 @@ struct HomeTodayCard: View {
         .frame(maxWidth: .infinity)
         .glassCard(22)
         .contentShape(Rectangle())
+    }
+
+    private var intervalText: String {
+        guard loops > 1 else { return "" }
+        return " · " + NSLocalizedString("every", comment: "Loops: every 5 min") + " " + interval.replacingOccurrences(
+            of: " min",
+            with: " " + NSLocalizedString("min", comment: "Short form for minutes")
+        )
     }
 
     /// The same limits and rounding as in the earlier card
@@ -86,60 +96,6 @@ struct HomeTodayCard: View {
             Part(id: "High", percent: high, color: theme.high),
             Part(id: "Very High", percent: veryHigh, color: theme.veryOut)
         ]
-    }
-}
-
-struct HomeLoopsCard: View {
-    /// loops, readings, percent, average interval
-    let statistics: (Int, Int, Double, String)
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.appPalette) private var palette
-
-    var body: some View {
-        let theme = AppTheme(palette, colorScheme)
-        let percent = statistics.2
-
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Loops").font(.system(size: 17, weight: .bold)).foregroundStyle(theme.label)
-                Spacer()
-                Text(verbatim: HomeFormat.text(Decimal(percent), HomeFormat.one) + "%")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(percent >= 90 ? theme.inRangeText : percent >= 75 ? theme.highText : theme.lowText)
-            }
-            GlassBar(
-                fraction: percent / 100,
-                color: percent >= 90 ? theme.inRange : percent >= 75 ? theme.high : theme.low,
-                height: 12
-            )
-            HStack(alignment: .top, spacing: 8) {
-                number("\(statistics.0)", NSLocalizedString("Loops", comment: ""), theme)
-                number("\(statistics.1)", NSLocalizedString("Readings", comment: ""), theme)
-                number(
-                    statistics.3.replacingOccurrences(
-                        of: " min",
-                        with: " " + NSLocalizedString("min", comment: "Short form for minutes")
-                    ),
-                    NSLocalizedString("Average Interval", comment: ""),
-                    theme
-                )
-            }
-            .padding(.top, 4)
-        }
-        .padding(18)
-        .glassCard()
-        .contentShape(Rectangle())
-    }
-
-    private func number(_ value: String, _ title: String, _ theme: AppTheme) -> some View {
-        VStack(spacing: 3) {
-            Text(value).font(.system(size: 22, weight: .bold)).foregroundStyle(theme.label)
-            Text(title.lowercased()).font(.system(size: 12.5, weight: .medium)).foregroundStyle(theme.secondary)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -472,6 +428,7 @@ struct HomeMealsCard: View {
                     .frame(minWidth: 62, alignment: .trailing)
             }
             .lineLimit(1)
+            .minimumScaleFactor(0.75)
             GlassBar(fraction: nutrient.progress.percent / 100, color: nutrient.progress.color, height: 5.5)
         }
     }
@@ -485,7 +442,13 @@ struct HomeMealsCard: View {
         )
     }
 
-    /// Protein and fibre first, then the micronutrients, the best covered on top
+    /// A small amount is not shown as zero beside its percent
+    private func small(_ value: Decimal) -> String {
+        if value >= 0.1 { return HomeFormat.text(value, HomeFormat.one) }
+        return value >= 0.005 ? HomeFormat.text(value, HomeFormat.two) : "< " + HomeFormat.text(0.01, HomeFormat.two)
+    }
+
+    /// Protein, fat and fibre first, then the micronutrients, the best covered on top
     private var nutrients: [Nutrient] {
         var result: [Nutrient] = []
         let gram = " " + NSLocalizedString("g", comment: "")
@@ -500,6 +463,20 @@ struct HomeMealsCard: View {
                     amount: NSDecimalNumber(decimal: value).doubleValue,
                     age: individual.age,
                     sex: individual.sex
+                )
+            ))
+        }
+        if meals.fat > 0 {
+            // iAPS has no norm for fat. 70 g is the reference intake of the EU food labels (1169/2011, Annex XIII B).
+            let value = meals.averaged(meals.fat)
+            let percent = NSDecimalNumber(decimal: value).doubleValue / 70 * 100
+            result.append(Nutrient(
+                id: "fat",
+                name: NSLocalizedString("Fat", comment: ""),
+                value: whole(value) + gram,
+                progress: NutrientProgress(
+                    percent: percent,
+                    color: NutrientProgressColor.color(nutrient: MacroNutrient.protein, percent: percent)
                 )
             ))
         }
@@ -525,7 +502,7 @@ struct HomeMealsCard: View {
             result.append(Nutrient(
                 id: nutrient.rawValue,
                 name: NSLocalizedString(nutrient.displayName, comment: ""),
-                value: HomeFormat.text(value, HomeFormat.one) + " " + NSLocalizedString(nutrient.unit, comment: ""),
+                value: small(value) + " " + NSLocalizedString(nutrient.unit, comment: ""),
                 progress: percent(nutrient, value)
             ))
         }

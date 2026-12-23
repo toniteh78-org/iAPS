@@ -179,7 +179,7 @@ extension AnalysiedFoodItem: Decodable {
 
     private static var micronutrientFields: [AISchemaField] {
         MicroNutrient.allCases.map {
-            AISchemaField($0.codingKey, .number, "decimal, \($0.displayName) per 100g/ml")
+            AISchemaField($0.codingKey, .number, "decimal, \($0.displayName) in \($0.unit) per 100g/ml")
         }
     }
 }
