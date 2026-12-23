@@ -1,5 +1,4 @@
 import ActivityKit
-import AppIntents
 import Foundation
 import Swinject
 import UIKit
@@ -353,6 +352,11 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
         return ActivityContent(state: state, staleDate: staleDate)
     }
 
+    /// for the Shortcuts action, which cannot see the resolver: AppIntents has a type of the same name
+    @MainActor static func refresh() async {
+        await FreeAPSApp.resolver.resolve(LiveActivityBridge.self)?.restart()
+    }
+
     /// Starts the activity anew, also while the app is in the background. iOS allows that only from an intent.
     @MainActor func restart() async {
         guard settings.useLiveActivity,
@@ -443,21 +447,5 @@ extension LiveActivityBridge: SuggestionObserver, EnactedSuggestionObserver, Pum
             chartLowThreshold: Int(settings.low),
             chartHighThreshold: Int(settings.high)
         )
-    }
-}
-
-/// iOS ends every live activity after 8 hours and the app can start a new one only while it is open.
-/// Run from a Shortcuts automation, for example before going to bed, this action starts it again.
-struct RefreshLiveActivityIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Refresh Live Activity"
-    static let description = IntentDescription(
-        "Starts the glucose card on the lock screen again. iOS removes it after 8 hours."
-    )
-
-    @MainActor func perform() async throws -> some IntentResult {
-        if let bridge = FreeAPSApp.resolver.resolve(LiveActivityBridge.self) {
-            await bridge.restart()
-        }
-        return .result()
     }
 }

@@ -44,6 +44,7 @@
 		193CA2DC2E1E743500DF9998 /* FunctionScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 193CA2DB2E1E742C00DF9998 /* FunctionScript.swift */; };
 		193F6CDD2A512C8F001240FD /* Loops.swift in Sources */ = {isa = PBXBuildFile; fileRef = 193F6CDC2A512C8F001240FD /* Loops.swift */; };
 		194297512B815938006B8A0B /* OverridesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 194297502B815938006B8A0B /* OverridesView.swift */; };
+		7C3D91A2B4E65F8091A2D4F2 /* RefreshLiveActivityIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D4E2 /* RefreshLiveActivityIntent.swift */; };
 		1947541C2D470F0500A89AD1 /* SuspendResumeShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1947541B2D470F0500A89AD1 /* SuspendResumeShortcut.swift */; };
 		1948C0662D35A8350032B6A2 /* AutoISFHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1948C0652D35A8350032B6A2 /* AutoISFHistoryView.swift */; };
 		19493A3B2C5997AD00EC83A7 /* Database.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19493A3A2C5997AD00EC83A7 /* Database.swift */; };
@@ -692,6 +693,7 @@
 		193F1E3C2B44C14800525770 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/Localizable.strings; sourceTree = "<group>"; };
 		193F6CDC2A512C8F001240FD /* Loops.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Loops.swift; sourceTree = "<group>"; };
 		194297502B815938006B8A0B /* OverridesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverridesView.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D4E2 /* RefreshLiveActivityIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshLiveActivityIntent.swift; sourceTree = "<group>"; };
 		1947541B2D470F0500A89AD1 /* SuspendResumeShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuspendResumeShortcut.swift; sourceTree = "<group>"; };
 		1948C0652D35A8350032B6A2 /* AutoISFHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoISFHistoryView.swift; sourceTree = "<group>"; };
 		19493A3A2C5997AD00EC83A7 /* Database.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Database.swift; sourceTree = "<group>"; };
@@ -1443,6 +1445,14 @@
 				B817FA092B5EE8E0009DC94F /* DanaKit.framework */,
 			);
 			name = "Recovered References";
+			sourceTree = "<group>";
+		};
+		7C3D91A2B4E65F8091A2D4E3 /* LiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				7C3D91A2B4E65F8091A2D4E2 /* RefreshLiveActivityIntent.swift */,
+			);
+			path = LiveActivity;
 			sourceTree = "<group>";
 		};
 		1947541A2D470EEA00A89AD1 /* SuspendResume */ = {
@@ -2789,6 +2799,7 @@
 				196809E02D46E78400BA566F /* OpenClosed */,
 				196579A52B924BD400642E8E /* Overrides */,
 				CE7CA34B2A064973004BE681 /* State */,
+				7C3D91A2B4E65F8091A2D4E3 /* LiveActivity */,
 				1947541A2D470EEA00A89AD1 /* SuspendResume */,
 				196809E32D47027600BA566F /* TempBasal */,
 				CE7CA3452A064973004BE681 /* TempPresets */,
@@ -3556,6 +3567,7 @@
 				389A572026079BAA00BC102F /* Interpolation.swift in Sources */,
 				19A910382A24EF3200C8951B /* ChartsView.swift in Sources */,
 				38B4F3C625E5017E00E76A18 /* NotificationCenter.swift in Sources */,
+				7C3D91A2B4E65F8091A2D4F2 /* RefreshLiveActivityIntent.swift in Sources */,
 				1947541C2D470F0500A89AD1 /* SuspendResumeShortcut.swift in Sources */,
 				19D466A729AA2C22004D5F33 /* FPUConfigStateModel.swift in Sources */,
 				F2E8D16B2F0967B50097F482 /* FoodItemsSelectorView.swift in Sources */,

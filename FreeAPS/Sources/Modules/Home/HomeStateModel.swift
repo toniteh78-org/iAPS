@@ -147,6 +147,8 @@ extension Home {
         )
 
         func startTimer() {
+            // the clock stands still in the background while loops go on: catch up before the first tick
+            data.timerDate = Date()
             timer.resume()
         }
 
