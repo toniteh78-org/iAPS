@@ -426,6 +426,9 @@ struct RptPdfOptions {
     var lang: RptLang = .bg
     /// Name and date of birth, empty when nothing was entered.
     var patient = ""
+    /// Says which units are printed, empty for normal U100 insulin.
+    var insulinLine = ""
+    var insulinShort = ""
     var mmol = true
     var economy = false
     var goals = RptGoals()
@@ -487,9 +490,14 @@ final class RptPage {
 
     /// Under the title of the first page. All pages repeat it at the bottom.
     func patientLine() {
-        guard !o.patient.isEmpty else { return }
-        pen.text(o.patient, 0, y + 4, 11, .semibold, ink.label, max: w)
-        y += 12
+        if !o.patient.isEmpty {
+            pen.text(o.patient, 0, y + 4, 11, .semibold, ink.label, max: w)
+            y += 12
+        }
+        if !o.insulinLine.isEmpty {
+            pen.text(o.insulinLine, 0, y + 4, 9, .semibold, ink.error, max: w)
+            y += 12
+        }
     }
 
     func heading(_ s: String, x: Double = 0) {
@@ -1703,7 +1711,7 @@ enum RptSettingsPDF {
         // Split into columns of rows first, so the number of pages is known.
         var pages: [[RptSettingsSection]] = [[]]
         var used = 0.0
-        let room = RptPage.bottom - 90 - (options.patient.isEmpty ? 0 : 12)
+        let room = RptPage.bottom - 90 - (options.patient.isEmpty ? 0 : 12) - (options.insulinLine.isEmpty ? 0 : 12)
         for s in sections {
             var lines = s.lines
             var title = s.title
@@ -1762,8 +1770,9 @@ enum RptPdfFile {
                         let page = RptPage(RptPen(c), ink, options)
                         draw(page)
                         let owner = options.patient.isEmpty ? "" : options.patient + " · "
+                        let insulin = options.insulinShort.isEmpty ? "" : " · " + options.insulinShort
                         page.pen.text(
-                            "\(owner)iAPS · \(RptFmt.unit(options.mmol))", 0, 824, 7.5, .regular, ink.secondary, max: 430
+                            "\(owner)iAPS · \(RptFmt.unit(options.mmol))\(insulin)", 0, 824, 7.5, .regular, ink.secondary, max: 430
                         )
                         page.pen.text(
                             "\(i + 1) " + l.t("от", "von", "of") + " \(pages.count)", page.w, 824, 7.5, .regular, ink.secondary, .right
@@ -1782,6 +1791,30 @@ enum RptPdfFile {
 // MARK: - Shared texts
 
 enum RptText {
+    static func realUnits(_ l: RptLang) -> String {
+        l.t("U200, истински единици", "U200, echte Einheiten", "U200, real units")
+    }
+
+    static func realUnitsLine(_ l: RptLang) -> String {
+        l.t(
+            "Инсулин U200: истински единици. В iAPS дозите са наполовина, ISF и CR са двойни.",
+            "Insulin U200: echte Einheiten. In iAPS stehen halbe Dosen, ISF und CR sind doppelt.",
+            "Insulin U200: real units. iAPS itself holds half the doses and double ISF and CR."
+        )
+    }
+
+    static func iapsUnits(_ l: RptLang) -> String {
+        l.t("U200, числа от iAPS", "U200, Werte aus iAPS", "U200, values from iAPS")
+    }
+
+    static func iapsUnitsLine(_ l: RptLang) -> String {
+        l.t(
+            "Инсулин U200. Числата са както стоят в iAPS: 1 U в iAPS = 2 истински единици.",
+            "Insulin U200. Werte genau wie in iAPS: 1 U in iAPS = 2 echte Einheiten.",
+            "Insulin U200. The values are exactly those in iAPS: 1 U in iAPS = 2 real units."
+        )
+    }
+
     static func zoneNames(_ l: RptLang) -> [String] {
         [
             l.t("Много ниска", "Sehr niedrig", "Very low"), l.t("Ниска", "Niedrig", "Low"),

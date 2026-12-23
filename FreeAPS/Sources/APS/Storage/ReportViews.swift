@@ -2,6 +2,7 @@ import PDFKit
 import SwiftUI
 import Swinject
 import UIKit
+import UserNotifications
 
 // Report module, screens. They only show what RptBuilder has read.
 
@@ -156,6 +157,8 @@ final class RptPrefs: ObservableObject {
     @Published var economy: Bool { didSet { store.set(economy, forKey: "rpt.economy") } }
     @Published var hidden: Set<RptShow> { didSet { store.set(hidden.map { $0.rawValue }, forKey: "rpt.hidden") } }
     @Published var pdfHidden: Set<RptPdfPart> { didSet { store.set(pdfHidden.map { $0.rawValue }, forKey: "rpt.pdfHidden") } }
+    /// U200 in the pump while iAPS is set to U100 with halved settings.
+    @Published var u200: Bool { didSet { store.set(u200, forKey: "rpt.u200") } }
     /// Only for the title of the PDF. It stays on this phone.
     @Published var name: String { didSet { store.set(name, forKey: "rpt.name") } }
     @Published var birth: Date? {
@@ -185,6 +188,7 @@ final class RptPrefs: ObservableObject {
         }
         theme = RptThemeKind(rawValue: store.string(forKey: "rpt.theme") ?? "") ?? .light
         economy = store.bool(forKey: "rpt.economy")
+        u200 = store.bool(forKey: "rpt.u200")
         name = store.string(forKey: "rpt.name") ?? ""
         if store.bool(forKey: "rpt.birthChosen") {
             _birth = Published(
@@ -230,7 +234,7 @@ final class RptModel: ObservableObject {
     @Published private(set) var loading = true
     private(set) var context = RptContext()
     private var loadedFrom: Date?
-    private var wanted: Date?
+    private var turn = 0
 
     let resolver: Resolver
 
@@ -243,7 +247,8 @@ final class RptModel: ObservableObject {
         let usual = cal.date(byAdding: .day, value: -35, to: today) ?? today
         let start = min(cal.startOfDay(for: first), usual, loadedFrom ?? usual)
         if !force, let have = loadedFrom, have <= start { return }
-        wanted = start
+        turn += 1
+        let mine = turn
         loading = true
         context = RptContext.make(resolver)
         let c = context
@@ -251,7 +256,7 @@ final class RptModel: ObservableObject {
         let list = await Task.detached(priority: .userInitiated) {
             RptBuilder.build(from: start, to: end, context: c)
         }.value
-        guard wanted == start else { return } // a newer request is already running
+        guard turn == mine else { return } // a newer request is already running
         days = list
         loadedFrom = start
         loading = false
@@ -415,6 +420,9 @@ struct RptRootView: View {
         ScrollView {
             VStack(spacing: 12) {
                 if tab != .profile { RptPeriodBar(range: $range, l: l, t: t) }
+                if tab != .profile, model.context.insulinFactor != 1 {
+                    Text(RptText.realUnits(l)).font(.system(size: 12.5)).foregroundColor(t.secondary)
+                }
                 content
             }
             .padding(.horizontal, 16)
@@ -435,6 +443,7 @@ struct RptRootView: View {
         .task(id: range.first) { await model.ensure(from: range.first) }
         .sheet(isPresented: $showFilters) { RptFilterSheet(prefs: prefs) }
         .sheet(isPresented: $showExport) { RptExportSheet(prefs: prefs, model: model, range: range) }
+        .onChange(of: prefs.u200) { Task { await model.ensure(from: range.first, force: true) } }
         .onChange(of: prefs.hidden) {
             if !tabs.contains(tab) { tab = .overview }
         }
@@ -475,7 +484,7 @@ struct RptRootView: View {
             RptMessage(text: RptText.noData(l), t: t)
         } else {
             switch tab {
-            case .pump: RptPumpTab(prefs: prefs, days: days)
+            case .pump: RptPumpTab(prefs: prefs, days: days, resolver: resolver)
             case .algorithm: RptAlgorithmTab(prefs: prefs, days: days, single: range.period == .day)
             default: RptOverviewTab(prefs: prefs, days: days)
             }
@@ -1471,6 +1480,7 @@ struct RptFoodView: View {
 struct RptPumpTab: View {
     @ObservedObject var prefs: RptPrefs
     let days: [RptDay]
+    let resolver: Resolver
 
     private var l: RptLang { prefs.lang }
     private var t: RptThemeKind { prefs.theme }
@@ -1492,6 +1502,7 @@ struct RptPumpTab: View {
         }
         .padding(14)
         .rptCard(t)
+        RptCannulaCard(l: l, t: t, resolver: resolver)
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
             ForEach(RptEventKind.allCases) { k in
                 VStack(alignment: .leading, spacing: 4) {
@@ -1520,6 +1531,164 @@ struct RptPumpTab: View {
                 }
             }
             .rptCard(t)
+        }
+    }
+}
+
+// MARK: - Cannula reminder
+
+struct RptCannulaCard: View {
+    let l: RptLang
+    let t: RptThemeKind
+    let resolver: Resolver
+    @ObservedObject private var cannula = RptCannula.shared
+    @State private var open = false
+
+    init(l: RptLang, t: RptThemeKind, resolver: Resolver) {
+        self.l = l
+        self.t = t
+        self.resolver = resolver
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: Date(), by: 60)) { _ in card }
+            .onAppear { cannula.refresh(resolver) }
+            .sheet(isPresented: $open) { RptCannulaSheet(l: l) }
+    }
+
+    private var used: TimeInterval { cannula.changed.map { Date().timeIntervalSince($0) } ?? 0 }
+
+    /// green, yellow for the last six hours, red when the time is over
+    private var color: Color {
+        guard cannula.changed != nil else { return t.secondary }
+        let left = cannula.interval - used
+        return Color(left <= 0 ? t.ink.scores[0] : left <= 6 * 3600 ? t.ink.scores[1] : t.ink.scores[2])
+    }
+
+    private var detail: String {
+        guard let due = cannula.due else {
+            return l.t("Още няма записана смяна", "Noch kein Wechsel erfasst", "No change recorded yet")
+        }
+        let late = used - cannula.interval
+        if late > 0 {
+            return l.t("Смяната закъснява с ", "Wechsel überfällig seit ", "Change overdue by ") + RptCannula.age(late, l)
+        }
+        return l.t("Смяна: ", "Wechsel: ", "Change: ") + RptFmt.short(due, l) + ", " + RptFmt.time(due)
+    }
+
+    private var card: some View {
+        Button { open = true } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 11) {
+                    Image(systemName: cannula.on ? "bell.fill" : "bell.slash").font(.system(size: 17)).foregroundColor(color)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.t("Канюла", "Katheter", "Cannula")).font(.system(size: 16, weight: .semibold)).foregroundColor(t.label)
+                        Text(detail).font(.system(size: 13)).foregroundColor(t.secondary)
+                    }
+                    Spacer(minLength: 6)
+                    if cannula.changed != nil {
+                        Text(RptCannula.age(used, l)).font(.system(size: 17, weight: .bold)).foregroundColor(t.label)
+                    }
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(t.secondary)
+                }
+                if cannula.changed != nil {
+                    ProgressView(value: min(1, max(0, used / cannula.interval))).tint(color)
+                }
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .rptCard(t)
+    }
+}
+
+struct RptCannulaSheet: View {
+    let l: RptLang
+    @ObservedObject private var cannula = RptCannula.shared
+    @State private var picked = Date()
+    @State private var denied = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(l: RptLang) { self.l = l }
+
+    private func stamp(_ d: Date) -> String { RptFmt.short(d, l) + ", " + RptFmt.time(d) }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    Toggle(l.t("Подсещай ме за смяна", "An den Wechsel erinnern", "Remind me to change"), isOn: $cannula.on)
+                    HStack(spacing: 0) {
+                        Picker("", selection: $cannula.days) {
+                            ForEach(2 ... 3, id: \.self) { Text("\($0) " + l.t("дни", "Tage", "days")).tag($0) }
+                        }
+                        .pickerStyle(.wheel)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                        Picker("", selection: $cannula.hours) {
+                            ForEach(0 ... 23, id: \.self) { Text("\($0) " + l.t("часа", "Std.", "hours")).tag($0) }
+                        }
+                        .pickerStyle(.wheel)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                    }
+                    .frame(height: 130)
+                    .disabled(!cannula.on)
+                    .opacity(cannula.on ? 1 : 0.4)
+                } header: {
+                    Text(l.t("На колко време", "Wie oft", "How often"))
+                } footer: {
+                    if denied {
+                        Text(l.t(
+                            "Известията за iAPS са спрени в Настройки на телефона.",
+                            "Mitteilungen für iAPS sind in den iPhone-Einstellungen aus.",
+                            "Notifications for iAPS are off in the iPhone settings."
+                        )).foregroundColor(.red)
+                    } else if let next = cannula.next {
+                        Text(l.t("Следващо подсещане: ", "Nächste Erinnerung: ", "Next reminder: ") + stamp(next))
+                    }
+                }
+                Section {
+                    Toggle(l.t("Повтаряй на 4 часа", "Alle 4 Stunden wiederholen", "Repeat every 4 hours"), isOn: $cannula.again)
+                    Toggle(l.t("Тихо от 22:00 до 07:00", "Ruhe von 22:00 bis 07:00", "Quiet from 22:00 to 07:00"), isOn: $cannula.quiet)
+                } footer: {
+                    Text(l.t(
+                        "Повтаря, докато помпата не запише нова канюла. Ако времето изтича в тихите часове, подсеща вечерта преди това в 21:00.",
+                        "Wiederholt, bis die Pumpe einen neuen Katheter meldet. Läuft die Zeit in der Ruhezeit ab, kommt die Erinnerung am Abend davor um 21:00.",
+                        "Repeats until the pump reports a new cannula. If the time runs out in the quiet hours, the reminder comes at 21:00 on the evening before."
+                    ))
+                }
+                .disabled(!cannula.on)
+                Section {
+                    HStack {
+                        Text(l.t("Последна смяна", "Letzter Wechsel", "Last change"))
+                        Spacer()
+                        Text(cannula.changed.map { stamp($0) } ?? "-").foregroundColor(.secondary)
+                    }
+                    DatePicker(l.t("Сменена на", "Gewechselt am", "Changed at"), selection: $picked, in: ...Date())
+                    Button(l.t("Смених я", "Gewechselt", "I changed it")) { cannula.set(min(picked, Date())) }
+                } footer: {
+                    Text(l.t(
+                        "Помпата записва смяната сама, когато запълниш канюлата. Това е само ако не я е записала.",
+                        "Die Pumpe meldet den Wechsel selbst, wenn du die Kanüle füllst. Das hier ist nur, falls sie es nicht getan hat.",
+                        "The pump reports the change itself when you fill the cannula. Use this only if it did not."
+                    ))
+                }
+            }
+            .environment(\.locale, l.locale)
+            .navigationTitle(l.t("Подсещане за канюла", "Katheter-Erinnerung", "Cannula reminder"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(l.t("Готово", "Fertig", "Done")) { dismiss() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .task(id: cannula.on) {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            denied = cannula.on && settings.authorizationStatus == .denied
         }
     }
 }
@@ -1758,6 +1927,9 @@ struct RptProfileTab: View {
 
     var body: some View {
         let sections = RptSettingsCollector.collect(resolver: resolver, lang: l, mmol: prefs.mmol)
+        if prefs.u200, !RptContext.iapsConverts {
+            RptMessage(text: RptText.iapsUnitsLine(l), t: t)
+        }
         // Only the profile itself is shown open, long lists are one tap away.
         ForEach(Array(sections.enumerated()), id: \.offset) { i, s in
             if i < 4 {
@@ -1783,6 +1955,10 @@ struct RptProfileTab: View {
                 options.mmol = prefs.mmol
                 options.economy = prefs.economy
                 options.patient = prefs.patient
+                if prefs.u200, !RptContext.iapsConverts {
+                    options.insulinLine = RptText.iapsUnitsLine(l)
+                    options.insulinShort = RptText.iapsUnits(l)
+                }
                 file = RptSettingsPDF.write(sections, options: options).map { RptFile(url: $0) }
             } label: { row(l.t("Експорт на настройките (PDF)", "Einstellungen exportieren (PDF)", "Export settings (PDF)"), t.accent) }
                 .buttonStyle(.plain)
@@ -1856,6 +2032,7 @@ struct RptFilterSheet: View {
                     .pickerStyle(.segmented)
                 }
                 RptPatientSection(prefs: prefs)
+                RptInsulinSection(prefs: prefs)
                 Section(header: Text(l.t("Език и единици", "Sprache und Einheit", "Language and unit"))) {
                     RptLanguagePicker(prefs: prefs)
                     RptUnitPicker(prefs: prefs)
@@ -1870,6 +2047,33 @@ struct RptFilterSheet: View {
             }
         }
         .navigationViewStyle(.stack)
+    }
+}
+
+/// Real units for U200 in the pump.
+struct RptInsulinSection: View {
+    @ObservedObject var prefs: RptPrefs
+
+    private var l: RptLang { prefs.lang }
+
+    var body: some View {
+        Section {
+            Toggle(l.t("Инсулин U200", "Insulin U200", "Insulin U200"), isOn: $prefs.u200)
+        } footer: {
+            if RptContext.iapsConverts {
+                Text(l.t(
+                    "iAPS вече сам пресмята концентрацията, затова ключът не променя нищо.",
+                    "iAPS rechnet die Konzentration bereits selbst um, der Schalter ändert nichts.",
+                    "iAPS already converts the concentration itself, so this switch changes nothing."
+                ))
+            } else {
+                Text(l.t(
+                    "Отчетът показва истинските единици: дозите по 2, ISF и CR делено на 2. Само за показване, iAPS и помпата не се променят.",
+                    "Der Bericht zeigt echte Einheiten: Dosen mal 2, ISF und CR geteilt durch 2. Nur Anzeige, iAPS und Pumpe bleiben gleich.",
+                    "The report shows real units: doses times 2, ISF and CR divided by 2. Display only, iAPS and the pump stay the same."
+                ))
+            }
+        }
     }
 }
 
@@ -1954,26 +2158,33 @@ struct RptExportSheet: View {
 
     private var days: [RptDay] { model.list(range.first, range.last) }
 
+    /// The same factor the loaded days were calculated with.
+    private var factor: Double { model.context.insulinFactor }
+
     private var options: RptPdfOptions {
         var o = RptPdfOptions()
         o.lang = prefs.lang
         o.mmol = prefs.mmol
         o.economy = prefs.economy
         o.patient = prefs.patient
+        if factor != 1 {
+            o.insulinLine = RptText.realUnitsLine(prefs.lang)
+            o.insulinShort = RptText.realUnits(prefs.lang)
+        }
         o.goals = prefs.goals
         o.hidden = prefs.pdfHidden
         o.weekPages = weekPages
         o.dayPages = dayPages
         o.person = model.context.person
         o.fpuFactor = model.context.fpuFactor
-        o.scheduled = model.context.basal
+        o.scheduled = model.context.basal.map { (minute: $0.minute, rate: $0.rate * factor) }
         return o
     }
 
     private var report: RptReport {
         RptReport(
             days: days, options: options,
-            profile: RptSettingsCollector.collect(resolver: model.resolver, lang: prefs.lang, mmol: prefs.mmol)
+            profile: RptSettingsCollector.collect(resolver: model.resolver, lang: prefs.lang, mmol: prefs.mmol, factor: factor)
         )
     }
 
@@ -2036,6 +2247,7 @@ struct RptExportSheet: View {
                     .pickerStyle(.segmented)
                 }
                 RptPatientSection(prefs: prefs)
+                RptInsulinSection(prefs: prefs)
                 if isLong { details }
                 Section(header: Text(l.t("Какво да влезе в PDF", "Was ins PDF kommt", "What goes into the PDF"))) {
                     ForEach(RptPdfPart.allCases) { p in

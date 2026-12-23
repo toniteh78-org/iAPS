@@ -586,6 +586,11 @@ struct RptContext {
     var fpuInterval = 30
     var fpuDelay = 60
     var person = RptPerson()
+    /// 2 when U200 is in the pump, but iAPS is set to U100 with halved settings. Only for the report.
+    var insulinFactor = 1.0
+
+    /// iAPS converts by itself when its own concentration is not U100. Then nothing may be added here.
+    static var iapsConverts: Bool { CoreDataStorage().insulinConcentration().concentration != 1 }
 
     func scheduledRate(minute: Int) -> Double {
         var rate = basal.last?.rate ?? 0
@@ -595,6 +600,7 @@ struct RptContext {
 
     static func make(_ resolver: Resolver) -> RptContext {
         var c = RptContext()
+        if UserDefaults.standard.bool(forKey: "rpt.u200"), !iapsConverts { c.insulinFactor = 2 }
         if let storage = resolver.resolve(FileStorage.self),
            let list = storage.retrieve(OpenAPS.Settings.basalProfile, as: [BasalProfileEntry].self)
         {
@@ -761,8 +767,24 @@ enum RptBuilder {
             if let i = slot(d.date) { days[i].dots.append(d) }
         }
 
+        if c.insulinFactor != 1 { for i in days.indices { scale(&days[i], c.insulinFactor) } }
         for i in days.indices { finish(&days, i) }
         return days
+    }
+
+    /// Real units: doses times the factor, everything "per unit" divided by it.
+    private static func scale(_ d: inout RptDay, _ f: Double) {
+        d.insulin = d.insulin.map { RptInsulin(date: $0.date, units: $0.units * f, kind: $0.kind) }
+        d.basalRates = d.basalRates.map { $0 * f }
+        d.basalTotal = d.basalTotal.map { $0 * f }
+        d.bolusTotal = d.bolusTotal.map { $0 * f }
+        d.smbTotal = d.smbTotal.map { $0 * f }
+        d.algo = d.algo.map { a in
+            RptAlgo(
+                date: a.date, glucose: a.glucose, isf: a.isf / f, cr: a.cr / f, ratio: a.ratio, target: a.target,
+                iob: a.iob * f, cob: a.cob, rate: a.rate * f, smb: a.smb * f
+            )
+        }
     }
 
     // MARK: Glucose
@@ -1215,7 +1237,8 @@ enum RptSettingsCollector {
     private static func start(_ s: String) -> String { String(s.prefix(5)) }
 
     /// Basal, ISF, carb ratio and target come first, in this order.
-    static func collect(resolver: Resolver, lang l: RptLang, mmol: Bool) -> [RptSettingsSection] {
+    /// `f` is 1 for the values exactly as they stand in iAPS and 2 for real units with U200.
+    static func collect(resolver: Resolver, lang l: RptLang, mmol: Bool, factor f: Double = 1) -> [RptSettingsSection] {
         var out: [RptSettingsSection] = []
         let storage = resolver.resolve(FileStorage.self)
         let manager = resolver.resolve(SettingsManager.self)
@@ -1227,8 +1250,8 @@ enum RptSettingsCollector {
             var total = 0.0
             for (i, e) in basal.enumerated() {
                 let next = i + 1 < basal.count ? basal[i + 1].minutes : 1440
-                total += value(e.rate) * Double(next - e.minutes) / 60
-                lines.append((start(e.start), RptFmt.num(value(e.rate), 2, l) + " U/h"))
+                total += value(e.rate) * f * Double(next - e.minutes) / 60
+                lines.append((start(e.start), RptFmt.num(value(e.rate) * f, 2, l) + " U/h"))
             }
             lines.append((l.t("Общо на ден", "Gesamt pro Tag", "Total per day"), RptFmt.num(total, 1, l) + " U"))
             out.append(RptSettingsSection(title: l.t("Базален профил", "Basalprofil", "Basal profile"), lines: lines))
@@ -1237,7 +1260,7 @@ enum RptSettingsCollector {
         if let isf = storage?.retrieve(OpenAPS.Settings.insulinSensitivities, as: InsulinSensitivities.self) {
             let factor = isf.units == .mmolL ? RptFmt.mgPerMmol : 1
             let lines = isf.sensitivities.map { e in
-                (start(e.start), RptFmt.glucose(value(e.sensitivity) * factor, mmol: mmol, l) + " " + unit + " " + perUnit)
+                (start(e.start), RptFmt.glucose(value(e.sensitivity) * factor / f, mmol: mmol, l) + " " + unit + " " + perUnit)
             }
             out.append(RptSettingsSection(
                 title: l.t("Чувствителност (ISF)", "Empfindlichkeit (ISF)", "Sensitivity (ISF)"), lines: lines
@@ -1246,7 +1269,7 @@ enum RptSettingsCollector {
 
         if let cr = storage?.retrieve(OpenAPS.Settings.carbRatios, as: CarbRatios.self) {
             let lines = cr.schedule.map { e in
-                (start(e.start), RptFmt.num(value(e.ratio), 1, l) + " g " + perUnit)
+                (start(e.start), RptFmt.num(value(e.ratio) / f, 1, l) + " g " + perUnit)
             }
             out.append(RptSettingsSection(
                 title: l.t("Въглехидратно съотношение (CR)", "KH-Faktor (CR)", "Carb ratio (CR)"), lines: lines
@@ -1267,8 +1290,8 @@ enum RptSettingsCollector {
             out.append(RptSettingsSection(
                 title: l.t("Настройки на помпата", "Pumpeneinstellungen", "Pump settings"),
                 lines: [
-                    (l.t("Максимален болус", "Maximaler Bolus", "Max bolus"), "\(pump.maxBolus) U"),
-                    (l.t("Максимален базал", "Maximale Basalrate", "Max basal"), "\(pump.maxBasal) U/h"),
+                    (l.t("Максимален болус", "Maximaler Bolus", "Max bolus"), "\(pump.maxBolus * Decimal(f)) U"),
+                    (l.t("Максимален базал", "Maximale Basalrate", "Max basal"), "\(pump.maxBasal * Decimal(f)) U/h"),
                     (l.t("Действие на инсулина", "Insulinwirkdauer", "Insulin action"), "\(pump.insulinActionCurve) h")
                 ]
             ))
