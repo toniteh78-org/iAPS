@@ -33,6 +33,44 @@ struct WatchState: Codable {
     var eventualGlucose: Decimal?
     var deltaBG: Decimal?
     var minPredBG: Decimal?
+
+    // For the glass screens and the watch face. Optional, and not sent to Garmin.
+    var glucoseValue: Int?
+    var lowLimit: Int?
+    var highLimit: Int?
+    var readings: [WatchReading]?
+    var predictions: [Int]?
+    var reservoir: Double?
+    var reservoirText: String?
+    var battery: Int?
+    var cannulaDate: Date?
+    var cannulaLimit: TimeInterval?
+
+    var withoutGlassFields: WatchState {
+        var state = self
+        state.glucoseValue = nil
+        state.lowLimit = nil
+        state.highLimit = nil
+        state.readings = nil
+        state.predictions = nil
+        state.reservoir = nil
+        state.reservoirText = nil
+        state.battery = nil
+        state.cannulaDate = nil
+        state.cannulaLimit = nil
+        state.overrides = overrides.map {
+            var preset = $0
+            preset.minutes = nil
+            return preset
+        }
+        return state
+    }
+}
+
+/// One glucose value in mg/dL, the time in seconds since 1970
+struct WatchReading: Codable {
+    let time: Double
+    let glucose: Int
 }
 
 struct TempTargetWatchPreset: Codable, Identifiable {
@@ -40,6 +78,7 @@ struct TempTargetWatchPreset: Codable, Identifiable {
     let id: String
     let description: String
     let until: Date?
+    var minutes: Int? = nil
 }
 
 struct OverridePresets_: Codable, Identifiable {
@@ -47,4 +86,5 @@ struct OverridePresets_: Codable, Identifiable {
     let id: String
     let until: Date?
     let description: String
+    var minutes: Int? = nil
 }

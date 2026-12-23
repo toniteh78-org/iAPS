@@ -13,9 +13,18 @@ struct BolusConfirmationView: View {
     @State var progressReturn: AnyCancellable?
 
     @State var done = false
+    @FocusState private var hasCrown: Bool
+
+    private var amount: String {
+        let digits = (state.bolusIncrement ?? 0.1) > 0.05 ? 1 : 2
+        return WatchFormat.number(state.pendingBolus ?? 0, digits, minimum: digits) + WatchFormat.units
+    }
 
     var body: some View {
-        VStack {
+        VStack(spacing: 2) {
+            Text(amount)
+                .font(.system(size: 24, weight: .bold))
+                .foregroundColor(.white)
             GeometryReader { geo in
                 HStack(alignment: .top) {
                     Spacer().frame(width: elementSize / 2)
@@ -48,7 +57,7 @@ struct BolusConfirmationView: View {
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding()
+            .padding(.vertical, 4)
             HStack(spacing: 16) {
                 if isCrownLeftOriented {
                     Image(systemName: "digitalcrown.arrow.counterclockwise.fill")
@@ -59,18 +68,26 @@ struct BolusConfirmationView: View {
                 }
                 Button {
                     WKInterfaceDevice.current().play(.click)
-                    state.pendingBolus = nil
-                    state.isConfirmationBolusViewActive = false
+                    state.forgetBolus()
                 }
                 label: {
                     Text("Cancel")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .watchCapsule()
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
                 if isCrownLeftOriented {
                     Spacer().frame(width: elementSize / 2)
                 }
             }
         }
         .focusable(true)
+        .focused($hasCrown)
+        .focusEffectDisabled()
+        .onAppear { hasCrown = true }
         .digitalCrownRotation(
             $crownProgress,
             from: 0.0,

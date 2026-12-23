@@ -4215,5 +4215,11 @@ Enact a temp Basal or a temp target */
 
 /* Home */
 "every" = "alle";
+
+/* Watch */
+"Cannula" = "Kanüle";
+"recommended" = "Empfehlung";
+"units" = "Einheiten";
+"Give Bolus" = "Bolus geben";
 "no end" = "ohne Ende";
 "left" = "noch";

@@ -23,6 +23,11 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
 
     private var lifetime = Lifetime()
 
+    // What was last sent to the watch face, only used on processQueue
+    private var faceDate: Date?
+    private var faceSent: Date = .distantPast
+    private var faceGlucose: Int?
+
     private var formatter: NumberFormatter {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
@@ -52,7 +57,7 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
         broadcaster.register(PumpBatteryObserver.self, observer: self)
         broadcaster.register(PumpReservoirObserver.self, observer: self)
         garmin.stateRequet = { [weak self] () -> Data in
-            guard let self = self, let data = try? JSONEncoder().encode(self.state) else {
+            guard let self = self, let data = try? JSONEncoder().encode(self.state.withoutGlassFields) else {
                 warning(.service, "Cannot encode watch state")
                 return Data()
             }
@@ -150,7 +155,8 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
                             name: preset.name ?? "",
                             id: preset.id ?? "",
                             until: untilDate,
-                            description: self.description(preset)
+                            description: self.description(preset),
+                            minutes: preset.indefinite ? 0 : (preset.duration as NSNumber?)?.intValue ?? 0
                         )
                     }
                 // Is there an active override but no preset?
@@ -190,8 +196,68 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
                 self.state.bolusRecommended = 0
             }
 
+            self.addGlassFields(readings)
             self.sendState()
         }
+    }
+
+    /// Only for showing on the Apple Watch: curve, limits and pump
+    private func addGlassFields(_ readings: [GlucoseReading]) {
+        state.glucoseValue = readings.first.map { Int($0.glucose) }
+        state.lowLimit = Int(truncating: settingsManager.settings.low as NSNumber)
+        state.highLimit = Int(truncating: settingsManager.settings.high as NSNumber)
+        state.readings = readings.prefix(40).compactMap { reading -> WatchReading? in
+            guard let date = reading.date else { return nil }
+            return WatchReading(time: date.timeIntervalSince1970.rounded(), glucose: Int(reading.glucose))
+        }
+        state.predictions = suggestion?.predictions?.iob.map { Array($0.prefix(20)) }
+
+        if let reservoir = storage.retrieve(OpenAPS.Monitor.reservoir, as: Decimal.self) {
+            let concentration = coreDataStorage.insulinConcentration().concentration
+            let isPlenty = reservoir == Decimal(0xDEAD_BEEF)
+            state.reservoir = isPlenty ? 300 : Double(truncating: reservoir as NSNumber)
+            state.reservoirText = isPlenty ? "\(Int(50 * concentration))+" :
+                formatter.string(from: (reservoir * Decimal(concentration)) as NSNumber)
+        } else {
+            state.reservoir = nil
+            state.reservoirText = nil
+        }
+        state.battery = storage.retrieve(OpenAPS.Monitor.battery, as: Battery.self)?.percent
+
+        // RptCannula is changed on the main thread, which is where the view context runs its blocks
+        let cannula = CoreDataStack.shared.onViewContext { (RptCannula.shared.changed, RptCannula.shared.interval) }
+        state.cannulaDate = cannula.0
+        state.cannulaLimit = cannula.1
+    }
+
+    /// The watch face. The system allows 50 of these transfers in a day, so they are spread until midnight and
+    /// only a low glucose or a fast change goes out earlier.
+    private func updateFace(_ data: Data) {
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
+              let date = state.glucoseDate, date > Date().addingTimeInterval(-15 * 60), date != faceDate
+        else { return }
+        faceDate = date
+
+        // Waits for the next start of the watch app, a newer one replaces it
+        try? session.updateApplicationContext(["state": data])
+
+        guard session.isComplicationEnabled, !session.isReachable else { return }
+        let left = session.remainingComplicationUserInfoTransfers
+        guard left > 0 else { return }
+
+        let now = Date()
+        let midnight = Calendar.current.startOfDay(for: now.addingTimeInterval(86400))
+        let pause = midnight.timeIntervalSince(now) / Double(max(left - 8, 1))
+        let since = now.timeIntervalSince(faceSent)
+
+        let glucose = state.glucoseValue ?? 0
+        let isLow = glucose < state.lowLimit ?? 70
+        let isFast = faceGlucose.map { abs($0 - glucose) >= 15 } ?? true
+        guard since >= max(pause, 270) || (since >= 270 && (isLow || isFast)) else { return }
+
+        faceSent = now
+        faceGlucose = glucose
+        session.transferCurrentComplicationUserInfo(["state": data])
     }
 
     private func getDeltaBG(_ glucose: [GlucoseReading]) -> Decimal? {
@@ -213,7 +279,10 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
             return
         }
 
-        garmin.sendState(data)
+        if let garminData = try? JSONEncoder().encode(state.withoutGlassFields) {
+            garmin.sendState(garminData)
+        }
+        updateFace(data)
 
         guard session.isReachable else { return }
         session.sendMessageData(data, replyHandler: nil) { error in
@@ -466,6 +535,18 @@ extension BaseWatchManager: WCSessionDelegate {
     func session(_: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         debug(.service, "WCSession got message with reply handler: \(message)")
 
+        // Asked by the watch in the background, for the watch face
+        if let stateRequest = message["stateRequest"] as? Bool, stateRequest {
+            processQueue.async {
+                guard let data = try? JSONEncoder().encode(self.state) else {
+                    replyHandler([:])
+                    return
+                }
+                replyHandler(["state": data])
+            }
+            return
+        }
+
         if let carbs = message["carbs"] as? Double,
            let fat = message["fat"] as? Double,
            let protein = message["protein"] as? Double,
@@ -486,7 +567,9 @@ extension BaseWatchManager: WCSessionDelegate {
                 )]
             )
 
-            if settingsManager.settings.skipBolusScreenAfterCarbs {
+            // The watch says whether its bolus screen comes next
+            let opensBolus = message["openBolus"] as? Bool ?? !settingsManager.settings.skipBolusScreenAfterCarbs
+            if !opensBolus {
                 apsManager.determineBasalSync()
                 replyHandler(["confirmation": true])
                 return
@@ -547,8 +630,8 @@ extension BaseWatchManager: WCSessionDelegate {
                 return nil
             }
             if let confirmed = confirmed {
+                replyHandler(["confirmation": confirmed])
                 if confirmed {
-                    replyHandler(["confirmation": true])
                     configureState()
                 }
                 return

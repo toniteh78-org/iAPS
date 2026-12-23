@@ -570,6 +570,10 @@
 		FEFA5C0F299F810B00765C17 /* Core_Data.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = FEFA5C0D299F810B00765C17 /* Core_Data.xcdatamodeld */; };
 		FEFA5C11299F814A00765C17 /* CoreDataStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEFA5C10299F814A00765C17 /* CoreDataStack.swift */; };
 		FEFFA7A22929FE49007B8193 /* UIDevice+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEFFA7A12929FE49007B8193 /* UIDevice+Extensions.swift */; };
+		7C3D91A2B4E65F8091A2D516 /* WatchGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D506 /* WatchGlass.swift */; };
+		7C3D91A2B4E65F8091A2D517 /* GlucoseFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D507 /* GlucoseFace.swift */; };
+		7C3D91A2B4E65F8091A2D518 /* ProfilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D508 /* ProfilesView.swift */; };
+		7C3D91A2B4E65F8091A2D519 /* PumpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D509 /* PumpView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1304,6 +1308,10 @@
 		FEFA5C0E299F810B00765C17 /* Core_Data.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = Core_Data.xcdatamodel; sourceTree = "<group>"; };
 		FEFA5C10299F814A00765C17 /* CoreDataStack.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CoreDataStack.swift; sourceTree = "<group>"; };
 		FEFFA7A12929FE49007B8193 /* UIDevice+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIDevice+Extensions.swift"; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D506 /* WatchGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchGlass.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D507 /* GlucoseFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlucoseFace.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D508 /* ProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesView.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D509 /* PumpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PumpView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -2447,6 +2455,10 @@
 				38E8757A2757B1C300975559 /* TempTargetsView.swift */,
 				38E8757C2757C45D00975559 /* BolusView.swift */,
 				38E8757F27595DC500975559 /* BolusConfirmationView.swift */,
+				7C3D91A2B4E65F8091A2D506 /* WatchGlass.swift */,
+				7C3D91A2B4E65F8091A2D507 /* GlucoseFace.swift */,
+				7C3D91A2B4E65F8091A2D508 /* ProfilesView.swift */,
+				7C3D91A2B4E65F8091A2D509 /* PumpView.swift */,
 				194297502B815938006B8A0B /* OverridesView.swift */,
 			);
 			path = Views;
@@ -3979,6 +3991,10 @@
 				38E8754727554DF100975559 /* Color+Extensions.swift in Sources */,
 				38E8755927567CA600975559 /* Decimal+Extensions.swift in Sources */,
 				38E8758027595DC600975559 /* BolusConfirmationView.swift in Sources */,
+				7C3D91A2B4E65F8091A2D516 /* WatchGlass.swift in Sources */,
+				7C3D91A2B4E65F8091A2D517 /* GlucoseFace.swift in Sources */,
+				7C3D91A2B4E65F8091A2D518 /* ProfilesView.swift in Sources */,
+				7C3D91A2B4E65F8091A2D519 /* PumpView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4430,7 +4446,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 4;
-				WATCHOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_WATCHOS_DEPLOYMENT_TARGET)";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Debug;
 		};
@@ -4475,7 +4491,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 4;
-				WATCHOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_WATCHOS_DEPLOYMENT_TARGET)";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Release;
 		};

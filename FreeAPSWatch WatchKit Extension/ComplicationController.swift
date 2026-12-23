@@ -10,6 +10,7 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
                 identifier: "complication",
                 displayName: "iAPS",
                 supportedFamilies: [
+                    .graphicRectangular,
                     .graphicCorner,
                     .graphicCircular,
                     .modularSmall,
@@ -29,9 +30,11 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
 
     // MARK: - Timeline Configuration
 
-    func getTimelineEndDate(for _: CLKComplication, withHandler handler: @escaping (Date?) -> Void) {
-        // Call the handler with the last entry date you can currently provide or nil if you can't support future timelines
-        handler(nil)
+    /// How long the last reading is drawn ahead, with its growing age
+    private static let length: TimeInterval = 3 * 60 * 60
+
+    func getTimelineEndDate(for complication: CLKComplication, withHandler handler: @escaping (Date?) -> Void) {
+        handler(complication.family == .graphicRectangular ? Date().addingTimeInterval(Self.length) : nil)
     }
 
     func getPrivacyBehavior(for _: CLKComplication, withHandler handler: @escaping (CLKComplicationPrivacyBehavior) -> Void) {
@@ -41,11 +44,20 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
 
     // MARK: - Timeline Population
 
+    private func faceEntry(_ state: WatchState?, _ date: Date) -> CLKComplicationTimelineEntry {
+        CLKComplicationTimelineEntry(
+            date: date,
+            complicationTemplate: CLKComplicationTemplateGraphicRectangularFullView(GlucoseFace(state: state, date: date))
+        )
+    }
+
     func getCurrentTimelineEntry(
         for complication: CLKComplication,
         withHandler handler: @escaping (CLKComplicationTimelineEntry?) -> Void
     ) {
         switch complication.family {
+        case .graphicRectangular:
+            handler(faceEntry(WatchStateModel.savedState(), Date()))
         case .graphicCorner:
             guard let image = UIImage(named: "Complication/Graphic Corner") else {
                 handler(nil)
@@ -57,6 +69,15 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
             )
             let timelineEntry = CLKComplicationTimelineEntry(date: Date(), complicationTemplate: template)
             handler(timelineEntry)
+        case .graphicCircular:
+            guard let image = UIImage(named: "Complication/Graphic Circular") else {
+                handler(nil)
+                return
+            }
+            let template = CLKComplicationTemplateGraphicCircularImage(
+                imageProvider: CLKFullColorImageProvider(fullColorImage: image)
+            )
+            handler(CLKComplicationTimelineEntry(date: Date(), complicationTemplate: template))
         case .modularSmall:
             let template = CLKComplicationTemplateModularSmallRingText(
                 textProvider: CLKTextProvider(format: "%@", "FAX"),
@@ -86,21 +107,54 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
         }
     }
 
+    /// Every minute for half an hour, so the age is right and an old value turns grey in time, then every 5 minutes.
     func getTimelineEntries(
-        for _: CLKComplication,
-        after _: Date,
-        limit _: Int,
+        for complication: CLKComplication,
+        after date: Date,
+        limit: Int,
         withHandler handler: @escaping ([CLKComplicationTimelineEntry]?) -> Void
     ) {
-        handler(nil)
+        guard complication.family == .graphicRectangular else {
+            handler(nil)
+            return
+        }
+        let state = WatchStateModel.savedState()
+        let start = Date()
+        let steps = Array(stride(from: 60.0, through: 30 * 60, by: 60)) +
+            Array(stride(from: 35.0 * 60, through: Self.length, by: 5 * 60))
+        let entries = steps
+            .map { start.addingTimeInterval($0) }
+            .filter { $0 > date }
+            .prefix(max(limit, 0))
+            .map { faceEntry(state, $0) }
+        handler(entries)
     }
 
     // MARK: - Sample Templates
 
     func getLocalizableSampleTemplate(
-        for _: CLKComplication,
+        for complication: CLKComplication,
         withHandler handler: @escaping (CLKComplicationTemplate?) -> Void
     ) {
-        handler(nil)
+        guard complication.family == .graphicRectangular else {
+            handler(nil)
+            return
+        }
+        let now = Date()
+        var sample = WatchState()
+        sample.glucose = "112"
+        sample.glucoseValue = 112
+        sample.trend = "→"
+        sample.delta = "+2"
+        sample.glucoseDate = now
+        sample.lowLimit = 70
+        sample.highLimit = 180
+        sample.readings = (0 ... 24).map { index in
+            WatchReading(
+                time: now.timeIntervalSince1970 - Double(24 - index) * 300,
+                glucose: 112 + Int(22 * sin(Double(index) / 4))
+            )
+        }
+        handler(CLKComplicationTemplateGraphicRectangularFullView(GlucoseFace(state: sample, date: now)))
     }
 }

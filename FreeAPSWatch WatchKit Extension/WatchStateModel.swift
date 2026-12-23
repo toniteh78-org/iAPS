@@ -1,3 +1,4 @@
+import ClockKit
 import Combine
 import Foundation
 import SwiftUI
@@ -13,7 +14,12 @@ enum AwConfig: String, CaseIterable, Identifiable, Codable {
 }
 
 class WatchStateModel: NSObject, ObservableObject {
+    static let shared = WatchStateModel()
+
     var session: WCSession
+
+    /// The whole last state, for the curve and the pump
+    @Published var full: WatchState?
 
     @Published var glucose = "00"
     @Published var trend = "→"
@@ -75,18 +81,47 @@ class WatchStateModel: NSObject, ObservableObject {
         self.session = session
         super.init()
 
+        if let saved = Self.savedState() {
+            // Shown until the phone answers. An old recommendation is never offered.
+            var state = saved
+            state.bolusRecommended = nil
+            apply(state)
+        }
+
         session.delegate = self
         session.activate()
     }
 
-    func addMeal(_ carbs: Int, fat: Int, protein: Int) {
+    // MARK: Saved state, also for the watch face
+
+    private static let savedKey = "watch.lastState"
+
+    static func savedState() -> WatchState? {
+        UserDefaults.standard.data(forKey: savedKey).flatMap { try? JSONDecoder().decode(WatchState.self, from: $0) }
+    }
+
+    /// The glucose is too old to rely on
+    var isGlucoseOld: Bool {
+        timerDate.timeIntervalSince(glucoseDate ?? .distantPast) > WatchFormat.oldAfter
+    }
+
+    /// Only from a fresh answer of the phone and with a fresh glucose
+    var freshRecommendation: Decimal? {
+        guard useNewCalc, !isGlucoseOld, Date().timeIntervalSince(lastUpdate) < 60 else { return nil }
+        return bolusRecommended
+    }
+
+    func addMeal(_ carbs: Int, fat: Int, protein: Int, openBolus: Bool) {
         confirmationSuccess = nil
         isConfirmationViewActive = true
         isCarbsViewActive = false
-        session.sendMessage(["carbs": carbs, "fat": fat, "protein": protein], replyHandler: { reply in
+        // The recommendation from before the meal is not valid any more
+        lastUpdate = .distantPast
+        let message: [String: Any] = ["carbs": carbs, "fat": fat, "protein": protein, "openBolus": openBolus]
+        session.sendMessage(message, replyHandler: { reply in
             self.completionHandler(reply)
-            if let ok = reply["confirmation"] as? Bool, ok, self.bolusAfterCarbs {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if let ok = reply["confirmation"] as? Bool, ok, openBolus {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     self.isBolusViewActive = true
                 }
             }
@@ -102,6 +137,7 @@ class WatchStateModel: NSObject, ObservableObject {
         confirmationSuccess = nil
         isConfirmationViewActive = true
         isTempTargetViewActive = false
+        isOverridesViewActive = false
         session.sendMessage(["tempTarget": id], replyHandler: completionHandler) { error in
             print(error.localizedDescription)
             DispatchQueue.main.async {
@@ -123,14 +159,22 @@ class WatchStateModel: NSObject, ObservableObject {
     }
 
     func addBolus(amount: Double) {
-        isBolusViewActive = false
+        // The confirmation is shown inside the bolus sheet, there it has the crown for itself
         pendingBolus = amount
         isConfirmationBolusViewActive = true
     }
 
-    func enactBolus() {
+    /// The sheet was closed or cancelled: nothing may be sent any more
+    func forgetBolus() {
+        pendingBolus = nil
         isConfirmationBolusViewActive = false
-        guard let amount = pendingBolus else { return }
+    }
+
+    func enactBolus() {
+        let amount = pendingBolus
+        forgetBolus()
+        guard let amount, amount > 0 else { return }
+        isBolusViewActive = false
 
         confirmationSuccess = nil
         isConfirmationViewActive = true
@@ -150,6 +194,41 @@ class WatchStateModel: NSObject, ObservableObject {
         session.sendMessage(["stateRequest": true], replyHandler: nil) { error in
             print("WatchStateModel error: " + error.localizedDescription)
         }
+    }
+
+    // MARK: Background
+
+    func refreshInBackground(_ completion: @escaping @MainActor() -> Void) {
+        guard session.activationState == .activated, session.isReachable else {
+            session.activate()
+            reloadFace()
+            DispatchQueue.main.async { completion() }
+            return
+        }
+        var isDone = false
+        let finish = {
+            DispatchQueue.main.async {
+                guard !isDone else { return }
+                isDone = true
+                completion()
+            }
+        }
+        session.sendMessage(["stateRequest": true], replyHandler: { reply in
+            if let data = reply["state"] as? Data { self.receive(data) }
+            finish()
+        }) { _ in finish() }
+        // the system gives only a few seconds
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { finish() }
+    }
+
+    private func receive(_ data: Data) {
+        guard let state = try? JSONDecoder().decode(WatchState.self, from: data) else { return }
+        DispatchQueue.main.async { self.processState(state) }
+    }
+
+    private func reloadFace() {
+        let server = CLKComplicationServer.sharedInstance()
+        server.activeComplications?.forEach { server.reloadTimeline(for: $0) }
     }
 
     private func completionHandler(_ reply: [String: Any]) {
@@ -178,6 +257,18 @@ class WatchStateModel: NSObject, ObservableObject {
     }
 
     private func processState(_ state: WatchState) {
+        let isNewGlucose = state.glucoseDate != glucoseDate || full?.glucose != state.glucose
+        apply(state)
+        lastUpdate = Date()
+
+        if let data = try? JSONEncoder().encode(state) {
+            UserDefaults.standard.set(data, forKey: Self.savedKey)
+        }
+        if isNewGlucose { reloadFace() }
+    }
+
+    private func apply(_ state: WatchState) {
+        full = state
         glucose = state.glucose ?? "?"
         trend = state.trend ?? "?"
         delta = state.delta ?? "?"
@@ -193,7 +284,6 @@ class WatchStateModel: NSObject, ObservableObject {
         tempTargets = state.tempTargets
         overrides = state.overrides
         bolusAfterCarbs = state.bolusAfterCarbs ?? true
-        lastUpdate = Date()
         eventualBG = state.eventualBG ?? ""
         displayOnWatch = state.displayOnWatch ?? .BGTarget
         displayFatAndProteinOnWatch = state.displayFatAndProteinOnWatch ?? false
@@ -223,10 +313,28 @@ extension WatchStateModel: WCSessionDelegate {
     }
 
     func session(_: WCSession, didReceiveMessageData messageData: Data) {
-        if let state = try? JSONDecoder().decode(WatchState.self, from: messageData) {
-            DispatchQueue.main.async {
-                self.processState(state)
-            }
+        receive(messageData)
+    }
+
+    func session(_: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        if let data = userInfo["state"] as? Data { receiveQuietly(data) }
+    }
+
+    func session(_: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        if let data = context["state"] as? Data { receiveQuietly(data) }
+    }
+
+    /// Sent some time ago: good for the glucose, but its recommendation is not a fresh one
+    private func receiveQuietly(_ data: Data) {
+        guard var state = try? JSONDecoder().decode(WatchState.self, from: data) else { return }
+        state.bolusRecommended = nil
+        let quiet = state
+        DispatchQueue.main.async {
+            // It was on its way for a while and must not replace a newer one
+            if let new = quiet.glucoseDate, let shown = self.glucoseDate, new <= shown { return }
+            let update = self.lastUpdate
+            self.processState(quiet)
+            self.lastUpdate = update
         }
     }
 }
