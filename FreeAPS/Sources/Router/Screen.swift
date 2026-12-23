@@ -100,7 +100,7 @@ extension Screen {
         case .watch:
             WatchConfig.RootView(resolver: resolver)
         case .statistics:
-            Stat.RootView(resolver: resolver)
+            RptRootView(resolver: resolver) { resolver.resolve(Router.self)?.mainModalScreen.send(nil) }
         case .uiConfig:
             UIUX.RootView(resolver: resolver)
         case .mainChartConfig:

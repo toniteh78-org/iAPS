@@ -3,10 +3,8 @@ import Swinject
 import UIKit
 
 // Report module, cards of the overview. READ ONLY like the rest of the report.
-//
-// The views "like 780G" and so on only choose which cards are shown and in which order.
 
-// MARK: - Cards and views
+// MARK: - Cards
 
 enum RptCard: String, CaseIterable, Identifiable {
     case range
@@ -43,62 +41,15 @@ enum RptCard: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Where the idea comes from, empty for own cards.
-    var source: String {
-        switch self {
-        case .compare, .loop, .sets: return "780G"
-        case .typical: return "Omnipod"
-        case .timeline: return "Tandem"
-        case .boluses, .real, .trend: return "DBLG1"
-        default: return ""
-        }
+    /// The cards of the overview. Only their order can be changed.
+    static let start: [RptCard] = [.range, .insulin, .food, .trend, .loop, .sets, .goals, .values]
+
+    /// The saved order, without cards which are not part of the overview and with those which are missing.
+    static func ordered(_ saved: [RptCard]) -> [RptCard] {
+        var out: [RptCard] = []
+        for c in saved + start where start.contains(c) && !out.contains(c) { out.append(c) }
+        return out
     }
-
-    static let start: [RptCard] = [.range, .insulin, .food, .trend, .loop, .sets]
-}
-
-enum RptLayout: String, CaseIterable, Identifiable {
-    case mine
-    case m780
-    case omnipod
-    case tandem
-    case dblg
-
-    var id: String { rawValue }
-
-    private var device: String {
-        switch self {
-        case .mine: return ""
-        case .m780: return "780G"
-        case .omnipod: return "Omnipod 5"
-        case .tandem: return "Tandem"
-        case .dblg: return "DBLG1"
-        }
-    }
-
-    func title(_ l: RptLang) -> String {
-        self == .mine ? l.t("Моят", "Meine", "Mine") : l.t("Като", "Wie", "Like") + " " + device
-    }
-
-    func short(_ l: RptLang) -> String {
-        self == .mine ? title(l) : self == .omnipod ? "Omnipod" : device
-    }
-
-    /// The own view is kept in the preferences, the others never change.
-    var fixed: [RptCard] {
-        switch self {
-        case .mine: return RptCard.start
-        case .m780: return [.compare, .loop, .sets, .range]
-        case .omnipod: return [.range, .typical, .insulin, .food, .timeline]
-        case .tandem: return [.timeline, .insulin, .range, .sets]
-        case .dblg: return [.trend, .real, .boluses, .sets]
-        }
-    }
-}
-
-extension RptPrefs {
-    /// Cards of the chosen view, in order.
-    var shown: [RptCard] { layout == .mine ? cards : layout.fixed }
 }
 
 extension RptRange {
@@ -497,13 +448,7 @@ struct RptOverviewTab: View {
     var body: some View {
         let f = RptFacts(all: model.days, range: range, context: model.context)
         let a = RptAverage(f.days)
-        if prefs.shown.isEmpty {
-            RptMessage(text: l.t(
-                "Няма избрани карти. Добави ги от „Изглед“.", "Keine Karten gewählt. Füge sie unter „Ansicht“ hinzu.",
-                "No cards chosen. Add them in the view menu."
-            ), t: t)
-        }
-        ForEach(prefs.shown) { c in card(c, f, a) }
+        ForEach(prefs.cards) { c in card(c, f, a) }
     }
 
     private var daily: String {
@@ -1141,46 +1086,30 @@ struct RptGoalsCard: View {
     }
 }
 
-// MARK: - Own view
+// MARK: - Order of the cards
 
 struct RptArrangeSheet: View {
     @ObservedObject var prefs: RptPrefs
-    /// The own view as it was when the sheet was opened.
-    @State private var own: [RptCard]
-    @State private var from: RptLayout = .mine
     @Environment(\.dismiss) private var dismiss
-
-    init(prefs: RptPrefs) {
-        self.prefs = prefs
-        _own = State(initialValue: prefs.cards)
-    }
 
     private var l: RptLang { prefs.lang }
 
     var body: some View {
         NavigationView {
             List {
-                Section(header: Text(l.t("Започни от", "Beginne mit", "Start from"))) {
-                    Picker("", selection: $from) {
-                        ForEach(RptLayout.allCases) { Text($0.short(l)).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
-                Section(header: Text(l.t("Показват се", "Angezeigt", "Shown"))) {
-                    ForEach(prefs.cards) { c in
-                        row(c, add: false) { prefs.cards.removeAll { $0 == c } }
-                    }
-                    .onMove { prefs.cards.move(fromOffsets: $0, toOffset: $1) }
-                }
-                Section(header: Text(l.t("Още карти", "Weitere Karten", "More cards"))) {
-                    ForEach(RptCard.allCases.filter { !prefs.cards.contains($0) }) { c in
-                        row(c, add: true) { prefs.cards.append(c) }
-                    }
+                Section {
+                    ForEach(prefs.cards) { c in Text(c.title(l)) }
+                        .onMove { prefs.cards.move(fromOffsets: $0, toOffset: $1) }
+                } footer: {
+                    Text(l.t(
+                        "Хвани картата за чертичките и я премести. Редът се запазва сам.",
+                        "Fasse eine Karte an den Strichen und verschiebe sie. Die Reihenfolge bleibt gespeichert.",
+                        "Hold a card by its lines and move it. The order is kept."
+                    ))
                 }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle(l.t("Моят изглед", "Meine Ansicht", "My view"))
+            .navigationTitle(l.t("Подреди картите", "Karten anordnen", "Arrange cards"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -1189,22 +1118,6 @@ struct RptArrangeSheet: View {
             }
         }
         .navigationViewStyle(.stack)
-        .onChange(of: from) { prefs.cards = from == .mine ? own : from.fixed }
-    }
-
-    private func row(_ c: RptCard, add: Bool, _ act: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            Button { withAnimation { act() } } label: {
-                Image(systemName: add ? "plus.circle.fill" : "minus.circle.fill")
-                    .font(.system(size: 22))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(Color.white, add ? Color.green : Color.red)
-            }
-            .buttonStyle(.borderless)
-            Text(c.title(l))
-            Spacer(minLength: 6)
-            Text(c.source).font(.footnote).foregroundColor(.secondary)
-        }
     }
 }
 

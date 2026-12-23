@@ -156,8 +156,7 @@ final class RptPrefs: ObservableObject {
     @Published var theme: RptThemeKind { didSet { store.set(theme.rawValue, forKey: "rpt.theme") } }
     @Published var economy: Bool { didSet { store.set(economy, forKey: "rpt.economy") } }
     @Published var hidden: Set<RptShow> { didSet { store.set(hidden.map { $0.rawValue }, forKey: "rpt.hidden") } }
-    /// Which view the overview uses and the cards of the own view.
-    @Published var layout: RptLayout { didSet { store.set(layout.rawValue, forKey: "rpt.view") } }
+    /// The cards of the overview, in the order of the user.
     @Published var cards: [RptCard] { didSet { store.set(cards.map { $0.rawValue }, forKey: "rpt.cards") } }
     @Published var pdfHidden: Set<RptPdfPart> { didSet { store.set(pdfHidden.map { $0.rawValue }, forKey: "rpt.pdfHidden") } }
     /// U200 in the pump while iAPS is set to U100 with halved settings.
@@ -192,8 +191,7 @@ final class RptPrefs: ObservableObject {
         theme = RptThemeKind(rawValue: store.string(forKey: "rpt.theme") ?? "") ?? .light
         economy = store.bool(forKey: "rpt.economy")
         u200 = store.bool(forKey: "rpt.u200")
-        layout = RptLayout(rawValue: store.string(forKey: "rpt.view") ?? "") ?? .mine
-        cards = store.stringArray(forKey: "rpt.cards")?.compactMap { RptCard(rawValue: $0) } ?? RptCard.start
+        cards = RptCard.ordered((store.stringArray(forKey: "rpt.cards") ?? []).compactMap { RptCard(rawValue: $0) })
         name = store.string(forKey: "rpt.name") ?? ""
         if store.bool(forKey: "rpt.birthChosen") {
             _birth = Published(
@@ -400,9 +398,12 @@ struct RptRootView: View {
     @State private var showFilters = false
     @State private var showExport = false
     @State private var showArrange = false
+    /// Set when the report is a window of its own and not a page of the settings.
+    private let onClose: (() -> Void)?
 
-    init(resolver: Resolver) {
+    init(resolver: Resolver, onClose: (() -> Void)? = nil) {
         self.resolver = resolver
+        self.onClose = onClose
         _prefs = StateObject(wrappedValue: RptPrefs(resolver: resolver))
         _model = StateObject(wrappedValue: RptModel(resolver: resolver))
     }
@@ -422,36 +423,21 @@ struct RptRootView: View {
         }
     }
 
-    /// The comparison also needs the period before.
-    private var loadFrom: Date {
-        tab == .overview && prefs.shown.contains(.compare) ? range.previous.first : range.first
-    }
+    private var loadFrom: Date { range.first }
 
     private var titleRow: some View {
         HStack(alignment: .center) {
             Text(tab.headline(l)).font(.system(size: 34, weight: .bold)).foregroundColor(t.label)
             Spacer(minLength: 8)
-            if tab == .overview { viewMenu }
+            if tab == .overview { arrangeButton }
         }
     }
 
-    private var viewMenu: some View {
-        Menu {
-            Picker("", selection: $prefs.layout) {
-                ForEach(RptLayout.allCases) { Text($0.title(l)).tag($0) }
-            }
-            .pickerStyle(.inline)
-            Divider()
-            Button {
-                prefs.layout = .mine
-                showArrange = true
-            } label: {
-                Label(l.t("Подреди „Моят“", "„Meine“ anordnen", "Arrange “Mine”"), systemImage: "line.3.horizontal")
-            }
-        } label: {
+    private var arrangeButton: some View {
+        Button { showArrange = true } label: {
             HStack(spacing: 6) {
-                Text(prefs.layout.title(l)).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
+                Image(systemName: "arrow.up.arrow.down").font(.system(size: 12, weight: .bold))
+                Text(l.t("Подреди", "Anordnen", "Arrange")).font(.system(size: 15, weight: .semibold)).lineLimit(1)
             }
             .foregroundColor(t.accent)
             .padding(.horizontal, 15)
@@ -459,6 +445,7 @@ struct RptRootView: View {
             .contentShape(Capsule())
             .rptGlass()
         }
+        .buttonStyle(.plain)
     }
 
     var body: some View {
@@ -477,11 +464,16 @@ struct RptRootView: View {
         }
         .refreshable { await model.ensure(from: loadFrom, force: true) }
         .safeAreaInset(edge: .bottom) { tabBar }
-        // The title stands in the page, next to the view menu. This one is only for the back button.
+        // The title stands in the page, next to the button for the order. This one is only for the back button.
         .navigationTitle(tab.title(l))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+            if let onClose {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button(l.t("Затвори", "Schließen", "Close"), action: onClose)
+                }
+            }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Button { showFilters = true } label: { Image(systemName: "line.3.horizontal.decrease") }
                 Button { showExport = true } label: { Image(systemName: "square.and.arrow.up") }
