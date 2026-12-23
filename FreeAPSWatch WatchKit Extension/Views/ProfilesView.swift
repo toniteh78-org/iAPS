@@ -4,7 +4,7 @@ import SwiftUI
 struct ProfilesView: View {
     @EnvironmentObject var state: WatchStateModel
 
-    fileprivate struct Entry: Identifiable {
+    private struct Entry: Identifiable {
         let id: String
         let name: String
         let detail: String
@@ -12,6 +12,8 @@ struct ProfilesView: View {
         let minutes: Int?
         let isTarget: Bool
 
+        /// An override and a temp target could have the same id
+        var key: String { (isTarget ? "t" : "o") + id }
         var isActive: Bool { until.map { $0 > Date() } ?? false }
     }
 
@@ -135,9 +137,4 @@ struct ProfilesView: View {
         }
         .buttonStyle(.plain)
     }
-}
-
-private extension ProfilesView.Entry {
-    /// An override and a temp target could have the same id
-    var key: String { (isTarget ? "t" : "o") + id }
 }
