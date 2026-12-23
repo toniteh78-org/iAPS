@@ -21,6 +21,8 @@ struct LiveActivityAttributes: ActivityAttributes {
         let watchEventual: Bool
         let chartLowThreshold: Int16
         let chartHighThreshold: Int16
+        /// Raw value in mg/dl, only used to pick the colour. Optional, so a card from an older build still decodes.
+        var glucose: Int16? = nil
 
         func withoutPredictions() -> ContentState {
             ContentState(
@@ -41,7 +43,8 @@ struct LiveActivityAttributes: ActivityAttributes {
                 watchDelta: watchDelta,
                 watchEventual: watchEventual,
                 chartLowThreshold: chartLowThreshold,
-                chartHighThreshold: chartHighThreshold
+                chartHighThreshold: chartHighThreshold,
+                glucose: glucose
             )
         }
     }
@@ -59,4 +62,7 @@ struct LiveActivityAttributes: ActivityAttributes {
     }
 
     let startDate: Date
+
+    /// two missed readings
+    static let staleInterval: TimeInterval = 12 * 60
 }

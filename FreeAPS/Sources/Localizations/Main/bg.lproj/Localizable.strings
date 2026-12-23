@@ -1405,3 +1405,10 @@
 "Done!" = "Готово!";
 "Eventual Glucose is lower than your target glucose. No insulin recommended." = "Прогнозната глюкоза е под целевата. Не се препоръчва инсулин.";
 "Minimum Predicted Glucose is lower than your glucose threshold. No insulin recommended." = "Най-ниската прогнозна глюкоза е под твоя праг. Не се препоръчва инсулин.";
+
+/* --- Lock screen card and dynamic island --- */
+"old" = "стара";
+"now" = "сега";
+"expected" = "очаквана";
+"Refresh Live Activity" = "Обнови активността на живо";
+"Starts the glucose card on the lock screen again. iOS removes it after 8 hours." = "Пуска отново картата с глюкозата на заключения екран. iOS я маха след 8 часа.";

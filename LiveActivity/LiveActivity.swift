@@ -3,12 +3,6 @@ import Charts
 import SwiftUI
 import WidgetKit
 
-enum LiveActivitySize {
-    case minimal
-    case compact
-    case expanded
-}
-
 struct LiveActivity: Widget {
     var body: some WidgetConfiguration {
         let config = ActivityConfiguration(for: LiveActivityAttributes.self) { context in
@@ -16,53 +10,10 @@ struct LiveActivity: Widget {
             LiveActivityBannerWrapper(context: context)
         } dynamicIsland: { context in
             DynamicIsland {
-                // Expanded UI goes here.  Compose the expanded UI through
-                // various regions, like leading/trailing/center/bottom
-                DynamicIslandExpandedRegion(.leading) {
-                    HStack {
-                        LoopCircle(context: context, compact: false, size: 23)
-                    }.padding(10)
+                // One row below the camera, where it has the full width
+                DynamicIslandExpandedRegion(.bottom) {
+                    LiveActivityIslandExpanded(context: context)
                 }
-
-                DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 0) {
-                        HStack {
-                            iob(context: context, size: .expanded)
-                                .font(.title2)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .padding(.leading, 10)
-                            Spacer()
-                            cob(context: context, size: .expanded)
-                                .font(.title2)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .padding(10)
-                        }
-                        HStack {
-                            bgAndTrend(context: context, size: .expanded).0
-                                .font(.title2)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .padding(.leading, 10)
-                            Spacer()
-                            changeLabel(context: context)
-                                .font(.title2)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .padding(10)
-                        }
-                    }
-                }
-
-                DynamicIslandExpandedRegion(.trailing) {
-                    TimestampLabel(context: context)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .padding(.trailing, 10)
-                }
-                DynamicIslandExpandedRegion(.bottom) {}
             } compactLeading: {
                 if #available(iOS 27.0, *) {
                     DynamicIslandCompactLeadingViewIOS27(context: context)
@@ -73,10 +24,7 @@ struct LiveActivity: Widget {
                 if #available(iOS 27.0, *) {
                     DynamicIslandCompactTrailingViewIOS27(context: context)
                 } else {
-                    changeLabel(context: context)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .padding(.trailing, 4)
+                    LiveActivityIslandDelta(context: context)
                 }
             } minimal: {
                 DynamicIslandMinimalGlucoseView(context: context)
@@ -92,91 +40,6 @@ struct LiveActivity: Widget {
             return config
         }
     }
-
-    @ViewBuilder private func changeLabel(context: ActivityViewContext<LiveActivityAttributes>) -> some View {
-        if !context.state.change.isEmpty {
-            if !context.isStale {
-                Text(context.state.change)
-            } else {
-                Text("old").foregroundStyle(.secondary)
-            }
-        } else {
-            Text("--")
-        }
-    }
-
-    private func bgAndTrend(context: ActivityViewContext<LiveActivityAttributes>, size: LiveActivitySize) -> (some View, Int) {
-        var characters = 0
-
-        let bgText = context.state.bg
-        characters += bgText.count
-
-        // narrow mode is for the minimal dynamic island view
-        // there is not enough space to show all three arrow there
-        // and everything has to be squeezed together to some degree
-        // only display the first arrow character and make it red in case there were more characters
-        var directionText: String?
-        var warnColor: Color?
-        if let direction = context.state.direction {
-            if size == .compact {
-                directionText = String(direction[direction.startIndex ... direction.startIndex])
-
-                if direction.count > 1 {
-                    warnColor = Color.red
-                }
-            } else {
-                directionText = direction
-            }
-
-            characters += directionText!.count
-        }
-
-        let spacing: CGFloat
-        switch size {
-        case .minimal: spacing = -1
-        case .compact: spacing = 0
-        case .expanded: spacing = 3
-        }
-
-        let stack = HStack(spacing: spacing) {
-            Text(bgText)
-
-            if let direction = directionText {
-                let text = Text(direction)
-                switch size {
-                case .minimal:
-                    let scaledText = text.scaleEffect(x: 0.7, y: 0.7, anchor: .leading)
-                    if let warnColor {
-                        scaledText.foregroundStyle(warnColor)
-                    } else {
-                        scaledText
-                    }
-                case .compact:
-                    text.scaleEffect(x: 0.8, y: 0.8, anchor: .leading).padding(.trailing, -3)
-
-                case .expanded:
-                    text.scaleEffect(x: 0.7, y: 0.7, anchor: .center).padding(.trailing, -5)
-                }
-            }
-        }
-        return (stack, characters)
-    }
-
-    private func iob(context: ActivityViewContext<LiveActivityAttributes>, size _: LiveActivitySize) -> some View {
-        HStack(spacing: 0) {
-            Text(context.state.iob)
-            Text(" U")
-        }
-        .foregroundStyle(.insulin)
-    }
-
-    private func cob(context: ActivityViewContext<LiveActivityAttributes>, size _: LiveActivitySize) -> some View {
-        HStack(spacing: 0) {
-            Text(context.state.cob)
-            Text(" g")
-        }
-        .foregroundStyle(.loopYellow)
-    }
 }
 
 extension Color {
@@ -191,37 +54,25 @@ private struct LiveActivityBannerWrapper: View {
         if #available(iOS 18.0, *) {
             LiveActivityBannerWrapperIOS18(context: context)
         } else {
-            if context.state.showChart {
-                LiveActivityChart(context: context, isWatch: false)
-            } else {
-                LiveActivityBanner(context: context, isWatch: false)
-            }
+            LiveActivityCard(context: context)
         }
     }
 }
 
 @available(iOS 18.0, *) private struct LiveActivityBannerWrapperIOS18: View {
     @Environment(\.activityFamily) private var activityFamily
-    @Environment(\.isActivityFullscreen) private var isActivityFullscreen
     let context: ActivityViewContext<LiveActivityAttributes>
 
     var body: some View {
-        let isWatch = activityFamily == .small
-        let isSupplementalMedium = activityFamily == .medium
-        let showChart = context.state.showChart && (!isWatch || context.state.watchChart)
-        if showChart {
-            LiveActivityChart(
-                context: context,
-                isWatch: isWatch,
-                isFullscreen: isActivityFullscreen || isSupplementalMedium
-            )
+        if activityFamily == .small {
+            // Smart Stack on the watch
+            if context.state.showChart, context.state.watchChart {
+                LiveActivityChart(context: context, isWatch: true)
+            } else {
+                LiveActivityBanner(context: context, isWatch: true)
+            }
         } else {
-            LiveActivityBanner(
-                context: context,
-                isWatch: isWatch,
-                isFullscreen: isActivityFullscreen,
-                isSupplementalMedium: isSupplementalMedium
-            )
+            LiveActivityCard(context: context)
         }
     }
 }
@@ -237,12 +88,12 @@ private struct DynamicIslandCompactGlucoseView: View {
                 Text(context.state.bg)
                     .monospacedDigit()
 
-                if showsTrend, let direction = context.state.direction {
+                if showsTrend, !context.state.isOld(context.isStale), let direction = context.state.direction {
                     Text(String(direction.prefix(1)))
                         .scaleEffect(x: 0.75, y: 0.75, anchor: .leading)
-                        .foregroundStyle(direction.count > 1 ? .red : .primary)
                 }
             }
+            .foregroundStyle(context.state.glucoseColor(context.isStale))
         }
         .fontWidth(.compressed)
         .lineLimit(1)
@@ -290,25 +141,8 @@ private struct DynamicIslandCompactGlucoseView: View {
             LoopCircle(context: context, compact: true, size: 12)
                 .frame(width: 34, height: 20, alignment: .center)
         } else {
-            compactDelta
+            LiveActivityIslandDelta(context: context)
         }
-    }
-
-    private var compactDelta: some View {
-        Group {
-            if !context.state.change.isEmpty {
-                if !context.isStale {
-                    Text(context.state.change)
-                } else {
-                    Text("old").foregroundStyle(.secondary)
-                }
-            } else {
-                Text("--")
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .padding(.trailing, 4)
     }
 }
 
@@ -325,9 +159,9 @@ private struct DynamicIslandMinimalGlucoseView: View {
             if let direction {
                 Text(String(direction.prefix(isLimitedInWidth ? 1 : 2)))
                     .scaleEffect(x: 0.7, y: 0.7, anchor: .leading)
-                    .foregroundStyle(direction.count > (isLimitedInWidth ? 1 : 2) ? .red : .primary)
             }
         }
+        .foregroundStyle(context.state.glucoseColor(context.isStale))
         .lineLimit(1)
         .minimumScaleFactor(0.65)
         .fontWidth(isLimitedInWidth ? .compressed : .condensed)

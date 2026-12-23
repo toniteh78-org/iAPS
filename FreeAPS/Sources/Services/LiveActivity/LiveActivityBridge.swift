@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import Foundation
 import Swinject
 import UIKit
@@ -121,7 +122,8 @@ extension LiveActivityAttributes.ContentState {
             watchDelta: watchDelta,
             watchEventual: watchEventual,
             chartLowThreshold: Int16(clamping: chartLowThreshold),
-            chartHighThreshold: Int16(clamping: chartHighThreshold)
+            chartHighThreshold: Int16(clamping: chartHighThreshold),
+            glucose: glucose
         )
     }
 }
@@ -129,6 +131,11 @@ extension LiveActivityAttributes.ContentState {
 private struct ActiveActivity {
     let activity: Activity<LiveActivityAttributes>
     let startDate: Date
+
+    /// iOS still shows this activity, so it can be updated from the background
+    var isVisible: Bool {
+        activity.activityState == .active || activity.activityState == .stale
+    }
 
     func needsRecreation() -> Bool {
         switch activity.activityState {
@@ -163,6 +170,8 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
     private var knownSettings: FreeAPSSettings?
 
     private var currentActivity: ActiveActivity?
+    /// the updates run one after the other, so two of them can never end each other's activity
+    @MainActor private var pending: Task<Void, Never>?
     private var latestGlucose: Readings?
     private var loopDate: Date?
     private var suggestion: Suggestion?
@@ -238,101 +247,133 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
                 suggestionDidUpdate(suggestion)
             }
         } else {
-            Task {
-                await self.endActivity()
+            enqueue { await self.endActivity() }
+        }
+    }
+
+    private func enqueue(_ work: @escaping @MainActor() async -> Void) {
+        Task { @MainActor in
+            let previous = self.pending
+            self.pending = Task { @MainActor in
+                await previous?.value
+                await work()
             }
         }
+    }
+
+    /// The app is often relaunched in the background, where iOS does not allow a new activity.
+    /// The one already on the lock screen is therefore taken over, instead of being ended as unknown.
+    @MainActor private func adoptExistingActivity() {
+        if let currentActivity, currentActivity.isVisible { return }
+        currentActivity = Activity<LiveActivityAttributes>.activities
+            .map { ActiveActivity(activity: $0, startDate: $0.attributes.startDate) }
+            .filter(\.isVisible)
+            .max { $0.startDate < $1.startDate }
     }
 
     /// attempts to present this live activity state, creating a new activity if none exists yet
     @MainActor private func pushUpdate(_ state: LiveActivityAttributes.ContentState) async {
-        // hide duplicate/unknown activities
-        for unknownActivity in Activity<LiveActivityAttributes>.activities
-            .filter({ self.currentActivity?.activity.id != $0.id })
-        {
-            await unknownActivity.end(nil, dismissalPolicy: .immediate)
-        }
+        adoptExistingActivity()
 
         if let currentActivity {
             if currentActivity.needsRecreation(), UIApplication.shared.applicationState == .active {
-                // activity is no longer visible or old. End it and try to push the update again
-                await endActivity()
-                await pushUpdate(state)
-            } else {
-                let encoder = JSONEncoder()
-                let encodedLength: Int = {
-                    if let data = try? encoder.encode(state) {
-                        return data.count
-                    } else {
-                        return 0
-                    }
-                }()
-
-                let content = {
-                    if encodedLength > 4 * 1024 { // size limit
-                        print(
-                            "live activity payload maximum size exceeded: \(encodedLength) bytes, updating live activity without predictions"
-                        )
-                        return ActivityContent(
-                            state: state.withoutPredictions(),
-                            staleDate: Date.now.addingTimeInterval(TimeInterval(12 * 60))
-                        )
-                    } else {
-                        return ActivityContent(
-                            state: state,
-                            staleDate: Date.now.addingTimeInterval(TimeInterval(12 * 60))
-                        )
-                    }
-                }()
-
-                await currentActivity.activity.update(content)
+                // activity is old. The new one replaces it only when iOS has accepted it
+                if await startActivity(state) { return }
             }
+            await currentActivity.activity.update(content(for: state))
+            await endActivities(except: currentActivity.activity.id)
         } else {
-            do {
-                // always push a non-stale content as the first update
-                // pushing a stale content as the first content results in the activity not being shown at all
-                // we want it shown though even if it is iniially stale, as we expect new BG readings to become available soon, which should then be displayed
-                let settings = self.settings
-                let nonStale = ActivityContent(
-                    state: LiveActivityAttributes.ContentState(
-                        bg: "--",
-                        direction: nil,
-                        change: "--",
-                        date: Date.now,
-                        iob: "--",
-                        cob: "--",
-                        loopDate: Date.now, eventual: "--", mmol: false,
-                        readings: nil,
-                        predictions: nil,
-                        showChart: settings.liveActivityChart,
-                        watchChart: settings.liveActivityWatchChart,
-                        watchPredictions: settings.liveActivityWatchPredictions,
-                        watchDelta: settings.liveActivityWatchDelta,
-                        watchEventual: settings.liveActivityWatchEventual,
-                        chartLowThreshold: Int16(clamping: (settings.low as NSDecimalNumber).intValue),
-                        chartHighThreshold: Int16(clamping: (settings.high as NSDecimalNumber).intValue)
-                    ),
-                    staleDate: Date.now.addingTimeInterval(60)
-                )
+            _ = await startActivity(state)
+        }
+    }
 
-                let activity = try Activity.request(
-                    attributes: LiveActivityAttributes(startDate: Date.now),
-                    content: nonStale,
-                    pushType: nil
-                )
+    /// Starts a new activity and removes the previous ones. Leaves everything as it is if iOS refuses.
+    @MainActor private func startActivity(_ state: LiveActivityAttributes.ContentState) async -> Bool {
+        do {
+            // always push a non-stale content as the first update
+            // pushing a stale content as the first content results in the activity not being shown at all
+            // we want it shown though even if it is iniially stale, as we expect new BG readings to become available soon, which should then be displayed
+            let settings = self.settings
+            let nonStale = ActivityContent(
+                state: LiveActivityAttributes.ContentState(
+                    bg: "--",
+                    direction: nil,
+                    change: "--",
+                    date: Date.now,
+                    iob: "--",
+                    cob: "--",
+                    loopDate: Date.now, eventual: "--", mmol: false,
+                    readings: nil,
+                    predictions: nil,
+                    showChart: settings.liveActivityChart,
+                    watchChart: settings.liveActivityWatchChart,
+                    watchPredictions: settings.liveActivityWatchPredictions,
+                    watchDelta: settings.liveActivityWatchDelta,
+                    watchEventual: settings.liveActivityWatchEventual,
+                    chartLowThreshold: Int16(clamping: (settings.low as NSDecimalNumber).intValue),
+                    chartHighThreshold: Int16(clamping: (settings.high as NSDecimalNumber).intValue)
+                ),
+                staleDate: Date.now.addingTimeInterval(60)
+            )
 
-                currentActivity = ActiveActivity(activity: activity, startDate: Date.now)
+            let activity = try Activity.request(
+                attributes: LiveActivityAttributes(startDate: Date.now),
+                content: nonStale,
+                pushType: nil
+            )
 
-                // then show the actual content
-                await pushUpdate(state)
-            } catch {
-                print("activity creation error: \(error)")
-            }
+            currentActivity = ActiveActivity(activity: activity, startDate: Date.now)
+
+            // then show the actual content
+            await activity.update(content(for: state))
+            await endActivities(except: activity.id)
+            return true
+        } catch {
+            print("activity creation error: \(error)")
+            return false
+        }
+    }
+
+    private func content(
+        for state: LiveActivityAttributes.ContentState
+    ) -> ActivityContent<LiveActivityAttributes.ContentState> {
+        let encodedLength = (try? JSONEncoder().encode(state))?.count ?? 0
+        // the age is counted from the glucose reading, not from the moment of the update
+        let staleDate = max(
+            state.date.addingTimeInterval(LiveActivityAttributes.staleInterval),
+            Date.now.addingTimeInterval(5)
+        )
+
+        if encodedLength > 4 * 1024 { // size limit
+            print(
+                "live activity payload maximum size exceeded: \(encodedLength) bytes, updating live activity without predictions"
+            )
+            return ActivityContent(state: state.withoutPredictions(), staleDate: staleDate)
+        }
+        return ActivityContent(state: state, staleDate: staleDate)
+    }
+
+    /// Starts the activity anew, also while the app is in the background. iOS allows that only from an intent.
+    @MainActor func restart() async {
+        guard settings.useLiveActivity,
+              let suggestion = storage.retrieveFile(OpenAPS.Enact.suggested, as: Suggestion.self),
+              let state = makeState(for: suggestion, loopDate: lastLoopDate(for: suggestion))
+        else { return }
+
+        await pending?.value
+        if await !startActivity(state) {
+            await pushUpdate(state)
+        }
+    }
+
+    @MainActor private func endActivities(except id: String) async {
+        for activity in Activity<LiveActivityAttributes>.activities where activity.id != id {
+            await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
 
     /// ends all live activities immediateny
-    private func endActivity() async {
+    @MainActor private func endActivity() async {
         if let currentActivity {
             await currentActivity.activity.end(nil, dismissalPolicy: .immediate)
             self.currentActivity = nil
@@ -351,71 +392,47 @@ extension LiveActivityBridge: SuggestionObserver, EnactedSuggestionObserver, Pum
     }
 
     func enactedSuggestionDidUpdate(_ suggestion: Suggestion) {
-        let settings = self.settings
-
-        guard settings.useLiveActivity else {
-            if currentActivity != nil {
-                Task {
-                    await self.endActivity()
-                }
-            }
-            return
-        }
-        defer { self.suggestion = suggestion }
-
-        let glucose = coreDataStorage.fetchGlucose(interval: DateFilter.threeHours.startDate)
-        let prev = glucose.count > 1 ? glucose[1] : glucose.first
-
-        guard let content = LiveActivityAttributes.ContentState(
-            new: glucose.first,
-            prev: prev,
-            mmol: settings.units == .mmolL,
-            suggestion: suggestion,
-            iob: suggestion.iob,
+        show(
+            suggestion,
             loopDate: (suggestion.recieved ?? false) ? (suggestion.timestamp ?? .distantPast) :
-                (coreDataStorage.fetchLastLoop()?.timestamp ?? .distantPast),
-            readings: settings.liveActivityChart ? glucose : nil,
-            predictions: settings.liveActivityChart && settings.liveActivityChartShowPredictions ? suggestion.predictions : nil,
-            showChart: settings.liveActivityChart,
-            watchChart: settings.liveActivityWatchChart,
-            watchPredictions: settings.liveActivityWatchPredictions,
-            watchDelta: settings.liveActivityWatchDelta,
-            watchEventual: settings.liveActivityWatchEventual,
-            chartLowThreshold: Int(settings.low),
-            chartHighThreshold: Int(settings.high)
-        ) else {
-            return
-        }
-
-        Task {
-            await self.pushUpdate(content)
-        }
+                (coreDataStorage.fetchLastLoop()?.timestamp ?? .distantPast)
+        )
     }
 
     func suggestionDidUpdate(_ suggestion: Suggestion) {
-        let settings = self.settings
+        show(suggestion, loopDate: lastLoopDate(for: suggestion))
+    }
 
+    private func lastLoopDate(for suggestion: Suggestion) -> Date {
+        settings.closedLoop ? (coreDataStorage.fetchLastLoop()?.timestamp ?? .distantPast) :
+            (suggestion.timestamp ?? .distantPast)
+    }
+
+    private func show(_ suggestion: Suggestion, loopDate: Date) {
         guard settings.useLiveActivity else {
-            if currentActivity != nil {
-                Task {
-                    await self.endActivity()
-                }
+            if !Activity<LiveActivityAttributes>.activities.isEmpty {
+                enqueue { await self.endActivity() }
             }
             return
         }
         defer { self.suggestion = suggestion }
 
+        guard let state = makeState(for: suggestion, loopDate: loopDate) else { return }
+        enqueue { await self.pushUpdate(state) }
+    }
+
+    private func makeState(for suggestion: Suggestion, loopDate: Date) -> LiveActivityAttributes.ContentState? {
+        let settings = self.settings
         let glucose = coreDataStorage.fetchGlucose(interval: DateFilter.threeHours.startDate)
         let prev = glucose.count > 1 ? glucose[1] : glucose.first
 
-        guard let content = LiveActivityAttributes.ContentState(
+        return LiveActivityAttributes.ContentState(
             new: glucose.first,
             prev: prev,
             mmol: settings.units == .mmolL,
             suggestion: suggestion,
             iob: suggestion.iob,
-            loopDate: settings.closedLoop ? (coreDataStorage.fetchLastLoop()?.timestamp ?? .distantPast) : suggestion
-                .timestamp ?? .distantPast,
+            loopDate: loopDate,
             readings: settings.liveActivityChart ? glucose : nil,
             predictions: settings.liveActivityChart && settings.liveActivityChartShowPredictions ? suggestion.predictions : nil,
             showChart: settings.liveActivityChart,
@@ -425,12 +442,22 @@ extension LiveActivityBridge: SuggestionObserver, EnactedSuggestionObserver, Pum
             watchEventual: settings.liveActivityWatchEventual,
             chartLowThreshold: Int(settings.low),
             chartHighThreshold: Int(settings.high)
-        ) else {
-            return
-        }
+        )
+    }
+}
 
-        Task {
-            await self.pushUpdate(content)
+/// iOS ends every live activity after 8 hours and the app can start a new one only while it is open.
+/// Run from a Shortcuts automation, for example before going to bed, this action starts it again.
+struct RefreshLiveActivityIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Refresh Live Activity"
+    static let description = IntentDescription(
+        "Starts the glucose card on the lock screen again. iOS removes it after 8 hours."
+    )
+
+    @MainActor func perform() async throws -> some IntentResult {
+        if let bridge = FreeAPSApp.resolver.resolve(LiveActivityBridge.self) {
+            await bridge.restart()
         }
+        return .result()
     }
 }
