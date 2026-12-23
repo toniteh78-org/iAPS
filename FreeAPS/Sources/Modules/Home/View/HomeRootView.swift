@@ -23,9 +23,6 @@ extension Home {
         @State var displayAutoHistory = false
         @State var displayDynamicHistory = false
         @State var displayAllNutrients = false
-        @State private var bottomActionBarHeight: CGFloat = 0
-        @State private var isBottomBarHidden = false
-        @State private var homeScrollOffset: CGFloat = 0
 
         let buttonFont = Font.custom("TimeButtonFont", size: 14)
         let viewPadding: CGFloat = 5
@@ -34,7 +31,6 @@ extension Home {
         @Environment(\.sizeCategory) private var fontSize
         @Environment(\.colorScheme) var colorScheme
         @Environment(\.usesBottomBar) private var usesBottomBar
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
         @FetchRequest(
@@ -1037,15 +1033,6 @@ extension Home {
             ActivityIndicator(isAnimating: .constant(true), style: .large)
         }
 
-        private var shouldHideBottomBar: Bool {
-            // Show the bar at the top even while deceleration or rubber-banding finishes.
-            !state.dontHideButtons && isBottomBarHidden && homeScrollOffset < -1
-        }
-
-        private var bottomBarAnimation: Animation? {
-            reduceMotion ? nil : .easeInOut(duration: 0.2)
-        }
-
         private func mainContent(_ geo: GeometryProxy) -> some View {
             VStack(spacing: 0) {
                 headerView(geo)
@@ -1055,8 +1042,6 @@ extension Home {
                         chart(geo)
                         timeSetting
                             .overlay { isfView }
-                            // Reserve toolbar clearance at the top, then consume it as the user scrolls.
-                            .padding(.bottom, usesBottomBar ? max(0, bottomActionBarHeight + min(0, homeScrollOffset)) : 0)
 
                         if !state.data.glucose.isEmpty {
                             preview.padding(.top, 15)
@@ -1076,14 +1061,17 @@ extension Home {
                         mealsView.padding(.bottom, 15)
                     }
                     .frame(maxWidth: .infinity)
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.frame(in: .named("HomeScrollView")).minY
-                    } action: { scrollPosition in
-                        homeScrollOffset = scrollPosition
-                        let showsGlucose = scrollPosition < -550 &&
+                    // Only a zone is reported, so the view is not rebuilt for every scrolled point.
+                    // Between the two limits nothing changes and the header can not flicker.
+                    .onGeometryChange(for: Int.self) { proxy in
+                        let position = proxy.frame(in: .named("HomeScrollView")).minY
+                        return position < -580 ? 2 : position < -500 ? 1 : 0
+                    } action: { zone in
+                        guard zone != 1 else { return }
+                        let showsGlucose = zone == 2 &&
                             (state.iobs > 0 || state.carbData > 0) && !state.skipGlucoseChart
                         if displayGlucose != showsGlucose {
-                            withAnimation(.easeOut(duration: showsGlucose ? 0.3 : 0.2)) {
+                            withAnimation(.easeOut(duration: showsGlucose ? 0.3 : 0.4)) {
                                 displayGlucose = showsGlucose
                             }
                         }
@@ -1091,7 +1079,6 @@ extension Home {
                 }
                 .frame(maxWidth: .infinity)
                 .coordinateSpace(name: "HomeScrollView")
-                .modifier(HomeScrollActivityModifier(isScrolling: $isBottomBarHidden, scrollOffset: homeScrollOffset))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -1325,30 +1312,12 @@ extension Home {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
-            .padding(5)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 16)
-                shape
-                    .fill(.ultraThickMaterial)
-                    .overlay {
-                        shape.strokeBorder(
-                            colorScheme == .light ? Color.white : Color.black.opacity(0.8),
-                            lineWidth: colorScheme == .light ? 1 : 0.6
-                        )
-                    }
-                    .allowsHitTesting(false)
-            }
-            .opacity(shouldHideBottomBar ? 0 : 1)
-            .allowsHitTesting(!shouldHideBottomBar)
-            .accessibilityHidden(shouldHideBottomBar)
-            .animation(bottomBarAnimation, value: shouldHideBottomBar)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { height in
-                bottomActionBarHeight = height
-            }
+            .padding(.horizontal, state.allowManualTemp ? 4 : 12)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity)
+            // Solid bar under the cards, always visible.
+            .background { addHeaderBackground().ignoresSafeArea(edges: .bottom) }
+            .overlay(alignment: .top) { Divider() }
         }
 
         private func carbTabItem() -> some View {
@@ -1519,43 +1488,6 @@ extension Home {
 
             settingsTabItem()
                 .accessibilityLabel("Settings")
-        }
-    }
-}
-
-private struct HomeScrollActivityModifier: ViewModifier {
-    @Binding var isScrolling: Bool
-    let scrollOffset: CGFloat
-    @State private var scrollEndTask: Task<Void, Never>?
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content
-                .onScrollPhaseChange { _, phase in
-                    // Programmatic scrolling must not hide the bar when returning to the top.
-                    isScrolling = phase == .interacting || phase == .decelerating
-                }
-                .onDisappear {
-                    isScrolling = false
-                }
-        } else {
-            // Earlier systems infer the end of scrolling from a pause in offset changes.
-            content
-                .onChange(of: scrollOffset) { _, _ in
-                    scrollEndTask?.cancel()
-                    isScrolling = true
-                    scrollEndTask = Task { @MainActor in
-                        do {
-                            try await Task.sleep(for: .milliseconds(180))
-                            isScrolling = false
-                        } catch {}
-                    }
-                }
-                .onDisappear {
-                    scrollEndTask?.cancel()
-                    scrollEndTask = nil
-                    isScrolling = false
-                }
         }
     }
 }

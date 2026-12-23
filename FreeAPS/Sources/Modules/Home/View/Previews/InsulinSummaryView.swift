@@ -104,7 +104,9 @@ struct InsulinSummaryView: View {
             ForEach(insulinData) { entry in
 
                 GridRow(alignment: .firstTextBaseline) {
-                    Text(entry.variable).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(entry.variable).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text("")
                     if entry.insulin != 0 {
                         Text(
@@ -112,6 +114,7 @@ struct InsulinSummaryView: View {
                                 .formula
                         )
                         .bold(entry == entries.first).foregroundStyle(entry.color)
+                        .lineLimit(1).fixedSize()
                     } else if entry.variable != "" {
                         Text("0").foregroundStyle(.secondary)
                     }

@@ -386,6 +386,11 @@ extension RptDay {
 
 enum RptPdfPart: String, CaseIterable, Identifiable {
     case summary
+    case compare
+    case loop
+    case boluses
+    case trend
+    case real
     case list
     case eachDay
     case notes
@@ -405,6 +410,11 @@ enum RptPdfPart: String, CaseIterable, Identifiable {
     func title(_ l: RptLang) -> String {
         switch self {
         case .summary: return l.t("Обобщение и цели", "Übersicht und Ziele", "Summary and goals")
+        case .compare: return RptCard.compare.title(l)
+        case .loop: return RptCard.loop.title(l)
+        case .boluses: return l.t("Болуси, канюла и резервоар", "Boli, Katheter und Reservoir", "Boluses, cannula and reservoir")
+        case .trend: return RptCard.trend.title(l)
+        case .real: return RptCard.real.title(l)
         case .list: return l.t("Седмицата по дни", "Woche nach Tagen", "Week by day")
         case .eachDay: return l.t("Всеки ден поотделно", "Jeder Tag einzeln", "Every day on its own page")
         case .notes: return l.t("Какво съм ял (бележки)", "Was ich gegessen habe (Notizen)", "What I ate (notes)")
@@ -576,6 +586,7 @@ struct RptReport {
     let days: [RptDay]
     let options: RptPdfOptions
     let profile: [RptSettingsSection]
+    var facts: RptFacts?
 
     private var o: RptPdfOptions { options }
     private var l: RptLang { options.lang }
@@ -592,6 +603,24 @@ struct RptReport {
         let known = days.filter { $0.hasData }
         var out: [Drawer] = []
         if o.has(.summary) { out.append { self.summary($0) } }
+        if let f = facts {
+            var one: [Drawer] = []
+            var two: [Drawer] = []
+            if o.has(.fpu) { one.append { self.foodSection($0) } }
+            if o.has(.compare) { one.append { self.compareSection($0, f) } }
+            if o.has(.loop) { one.append { self.loopSection($0, f) } }
+            if o.has(.boluses) { one.append { self.bolusSection($0, f) } }
+            if o.has(.trend) { two.append { self.trendSection($0) } }
+            if o.has(.real) { two.append { self.realSection($0, f) } }
+            // Few parts share one page.
+            let groups = one.count + two.count <= 3 ? [one + two] : [one, two]
+            for g in groups where !g.isEmpty {
+                out.append { page in
+                    page.header(self.l.t("Периодът накратко", "Zeitraum im Überblick", "The period at a glance"), self.period)
+                    for draw in g { draw(page) }
+                }
+            }
+        }
         if o.has(.list) {
             if isLong {
                 let weeks = RptWeek.split(days)
@@ -758,12 +787,175 @@ struct RptReport {
     }
 
     private func insulinTiles(_ a: RptAverage, _ p: RptPage) -> [RptTile] {
-        [
+        var out = [
             RptTile(title: l.t("Общо", "Gesamt", "Total"), value: p.u1(a.total), unit: "U"),
             RptTile(title: l.t("Базал", "Basal", "Basal"), value: p.u1(a.basal), unit: "U", color: p.ink.basal),
-            RptTile(title: l.t("Болуси", "Boli", "Boluses"), value: p.u1(a.bolus), unit: "U", color: p.ink.bolus),
-            RptTile(title: l.t("Микроболуси SMB", "Mikroboli SMB", "Microboluses SMB"), value: p.u1(a.smb), unit: "U", color: p.ink.smb)
+            RptTile(title: RptText.manual(l), value: p.u1(a.manual), unit: "U", color: p.ink.bolus),
+            RptTile(title: RptText.automatic(l), value: p.u1(a.smb), unit: "U", color: p.ink.smb)
         ]
+        if a.external > 0 {
+            out.append(RptTile(title: l.t("Външен (писалка)", "Extern (Pen)", "External (pen)"), value: p.u1(a.external), unit: "U"))
+        }
+        return out
+    }
+
+    // MARK: Cards of the overview
+
+    private func foodSection(_ p: RptPage) {
+        let a = RptAverage(days)
+        guard a.carbs + a.fat + a.protein > 0 else { return }
+        let ink = p.ink
+        p.heading(days.count == 1
+            ? l.t("Хранене за деня", "Essen am Tag", "Food of the day")
+            : l.t("Хранене, средно на ден", "Essen, Mittel pro Tag", "Food, average per day"))
+        p.tiles([
+            RptTile(title: l.t("Въглехидрати", "Kohlenhydrate", "Carbs"), value: p.n(a.carbs), unit: "g", color: ink.carbsText),
+            RptTile(title: l.t("Мазнини", "Fett", "Fat"), value: p.n(a.fat), unit: "g"),
+            RptTile(title: l.t("Белтъчини", "Eiweiß", "Protein"), value: p.n(a.protein), unit: "g"),
+            RptTile(title: l.fpu, value: p.n(a.fpu, 1), color: ink.fpuText),
+            RptTile(title: RptText.fpuAsCarbs(l), value: p.n(a.fpuGrams), unit: "g", color: ink.fpuText)
+        ])
+        p.table(
+            [RptColumn(width: 223, right: false)] + [RptColumn](repeating: RptColumn(width: 100), count: 3),
+            [
+                l.t("Как iAPS ги превръща", "So rechnet iAPS um", "How iAPS converts them"),
+                l.t("изядено", "gegessen", "eaten"), "kcal", l.fpu
+            ],
+            [
+                [l.t("Мазнини (9 kcal на g)", "Fett (9 kcal pro g)", "Fat (9 kcal per g)"), p.n(a.fat) + " g", p.n(a.fat * 9), p.n(a.fat * 0.09, 1)],
+                [
+                    l.t("Белтъчини (4 kcal на g)", "Eiweiß (4 kcal pro g)", "Protein (4 kcal per g)"),
+                    p.n(a.protein) + " g", p.n(a.protein * 4), p.n(a.protein * 0.04, 1)
+                ]
+            ],
+            rowHeight: 14
+        )
+        p.y += 5
+        let factor = RptText.factor(o.fpuFactor, l)
+        let sum = RptText.foodSum(a, l)
+        p.note(l.t(
+            "100 kcal = 1 FPU = 10 g въглехидрати, умножено по фактора в iAPS (сега \(factor)). За алгоритъма общо: \(sum).",
+            "100 kcal = 1 FPE = 10 g Kohlenhydrate, mal Faktor in iAPS (jetzt \(factor)). Für den Algorithmus gesamt: \(sum).",
+            "100 kcal = 1 FPU = 10 g carbs, times the factor in iAPS (now \(factor)). Total for the algorithm: \(sum)."
+        ))
+    }
+
+    private func compareSection(_ p: RptPage, _ f: RptFacts) {
+        p.heading(RptCard.compare.title(l))
+        let rows = f.compare(mmol: o.mmol, l)
+        guard !rows.isEmpty, let a = f.previous.first?.date, let b = f.previous.last?.date else {
+            p.note(l.t("Няма данни за двата периода.", "Nicht für beide Zeiträume Daten vorhanden.", "No data for both periods."))
+            return
+        }
+        p.table(
+            [RptColumn(width: 223, right: false)] + [RptColumn](repeating: RptColumn(width: 100), count: 3),
+            ["", RptFmt.range(a, b, l, short: true), l.t("сега", "jetzt", "now"), l.t("разлика", "Unterschied", "change")],
+            rows.map { [$0.title, $0.before, $0.now, $0.change] }, rowHeight: 14
+        )
+    }
+
+    private func loopSection(_ p: RptPage, _ f: RptFacts) {
+        p.heading(RptCard.loop.title(l))
+        guard let s = f.loop else {
+            p.note(RptText.noData(l))
+            return
+        }
+        let top = p.y
+        p.pen.text("\(s.percent)%", 0, top + 24, 24, .bold, s.percent >= 90 ? p.ink.scoreText[2] : p.ink.label)
+        p.pen.text(l.t("от времето", "der Zeit", "of the time"), 0, top + 37, 8, .regular, p.ink.secondary)
+        p.table(
+            [RptColumn(width: 230, right: false), RptColumn(width: 193)], [],
+            RptPauseReason.allCases.map { [$0.title(l), RptFmt.duration(s.seconds[$0] ?? 0, l)] }, x: 100, rowHeight: 13.5
+        )
+        p.y = max(p.y, top + 42)
+    }
+
+    private func bolusSection(_ p: RptPage, _ f: RptFacts) {
+        p.heading(l.t("Болуси на ден, канюла и резервоар", "Boli pro Tag, Katheter und Reservoir", "Boluses per day, cannula and reservoir"))
+        let b = f.boluses
+        let unit = l.t("дни", "Tage", "days")
+        p.tiles([
+            RptTile(title: RptText.manual(l), value: b.map { p.n($0.manual, 1) } ?? "-", color: p.ink.bolus),
+            RptTile(title: RptText.automatic(l), value: b.map { p.n($0.smb, 1) } ?? "-", color: p.ink.smb),
+            RptTile(title: l.t("Прекъснати общо", "Abgebrochen gesamt", "Stopped, total"), value: b.map { "\($0.stopped.count)" } ?? "-"),
+            RptTile(title: l.t("Канюла, средно", "Katheter, Mittel", "Cannula, average"), value: p.u1(RptFacts.mean(f.sites)), unit: unit),
+            RptTile(title: l.t("Резервоар, средно", "Reservoir, Mittel", "Reservoir, average"), value: p.u1(RptFacts.mean(f.reservoirs)), unit: unit)
+        ])
+        let stopped = b?.stopped ?? []
+        guard !stopped.isEmpty else { return }
+        p.y += 4
+        p.table(
+            [RptColumn(width: 523, right: false)], [l.t("Прекъснати болуси", "Abgebrochene Boli", "Stopped boluses")],
+            stopped.reversed().map { [RptText.stopped($0, l)] }, rowHeight: 13, bottom: min(RptPage.bottom, p.y + 170)
+        )
+    }
+
+    private func trendSection(_ p: RptPage) {
+        let ink = p.ink
+        let weekday = days.filter { !RptBlocks.isWeekend($0) }
+        let weekend = days.filter { RptBlocks.isWeekend($0) }
+        let second = o.economy ? ink.smb : ink.fpu
+        p.heading(l.t(
+            "Делник и уикенд: глюкоза на всеки 3 часа", "Werktag und Wochenende: Glukose alle 3 Stunden",
+            "Weekday and weekend: glucose every 3 hours"
+        ))
+        let top = p.y
+        let toY = p.pen.blocks(
+            [RptBlockSet(days: weekday, color: ink.curve), RptBlockSet(days: weekend, color: second)], 24, top, p.w - 30, 175, ink
+        )
+        for v in [70.0, 180.0] { p.pen.text(p.g(v), 20, toY(v) + 3, 7, .regular, ink.secondary, .right) }
+        p.pen.blockHours(24, top + 187, p.w - 30, ink, size: 7)
+        p.y = top + 194
+        p.key([(ink.curve, l.t("делник", "Werktag", "weekday")), (second, l.t("уикенд", "Wochenende", "weekend"))])
+        p.note(l.t(
+            "Кутията е половината от стойностите, чертата в нея е средната стойност, тънката линия е 80% от стойностите.",
+            "Der Kasten ist die Hälfte der Werte, der Strich darin der mittlere Wert, die dünne Linie 80% der Werte.",
+            "The box is half of the readings, the mark inside is the middle value, the thin line is 80% of the readings."
+        ))
+        let groups = [(RptTrendMode.weekday, weekday), (RptTrendMode.weekend, weekend)]
+        p.table(
+            [RptColumn(width: 133, right: false)] + [RptColumn](repeating: RptColumn(width: 78), count: 5),
+            [
+                "", l.t("В диапазон", "Im Bereich", "In range"), l.t("Ниска", "Niedrig", "Low"), l.t("Средна", "Mittel", "Average"),
+                l.t("Инсулин", "Insulin", "Insulin"), l.t("Въглехидрати", "Kohlenhydrate", "Carbs")
+            ],
+            groups.map { g -> [String] in
+                let a = RptAverage(g.1)
+                let ok = a.stat.samples > 0
+                return [
+                    g.0.title(l), ok ? p.n(a.stat.inRange) + "%" : "-", ok ? p.n(a.stat.low) + "%" : "-", ok ? p.g(a.stat.avg) : "-",
+                    p.u(a.total), a.carbs > 0 ? p.n(a.carbs) + " g" : "-"
+                ]
+            },
+            rowHeight: 14.5
+        )
+    }
+
+    private func realSection(_ p: RptPage, _ f: RptFacts) {
+        p.heading(RptCard.real.title(l))
+        let rows = f.real(mmol: o.mmol, l)
+        guard !rows.isEmpty else {
+            p.note(RptText.noData(l))
+            return
+        }
+        let halved = f.context.insulinFactor != 1
+        var columns = [RptColumn(width: 133, right: false), RptColumn(width: 100), RptColumn(width: 100), RptColumn(width: 80)]
+        var head = [
+            "", l.t("зададено", "eingestellt", "set"), l.t("реално, средно", "tatsächlich, Mittel", "real, average"),
+            l.t("разлика", "Unterschied", "change")
+        ]
+        if halved {
+            columns.append(RptColumn(width: 110))
+            head.append(l.t("стои в iAPS", "steht in iAPS", "value in iAPS"))
+        }
+        p.table(columns, head, rows.map { r -> [String] in
+            [r.title, r.text(r.planned), r.text(r.real), r.signed] + (halved ? [r.text(r.raw)] : [])
+        }, rowHeight: 14.5)
+        p.y += 5
+        p.note(l.t(
+            "Зададено е профилът, който е в iAPS в деня на отчета.", "Eingestellt ist das Profil, das am Tag des Berichts in iAPS steht.",
+            "Set is the profile that is in iAPS on the day of the report."
+        ))
     }
 
     // MARK: Lists
@@ -827,7 +1019,7 @@ struct RptReport {
             head.append(l.fpu)
         }
         columns += [RptColumn](repeating: RptColumn(width: 53), count: 4)
-        head += [l.t("Базал", "Basal", "Basal"), l.t("Болуси", "Boli", "Boluses"), "SMB", l.t("Общо", "Gesamt", "Total")]
+        head += [l.t("Базал", "Basal", "Basal"), l.t("Ръчни", "Manuell", "Manual"), "SMB", l.t("Общо", "Gesamt", "Total")]
         let rows = list.map { d -> [String] in
             let ok = d.stat.samples > 0
             var r = [
@@ -876,7 +1068,7 @@ struct RptReport {
             head.append(l.fpu)
         }
         columns += [RptColumn](repeating: RptColumn(width: 48), count: 4)
-        head += [l.t("Базал", "Basal", "Basal"), l.t("Болуси", "Boli", "Boluses"), "SMB", l.t("Общо", "Gesamt", "Total")]
+        head += [l.t("Базал", "Basal", "Basal"), l.t("Ръчни", "Manuell", "Manual"), "SMB", l.t("Общо", "Gesamt", "Total")]
         p.table(columns, head, weeks.map { w -> [String] in
             let a = w.average
             let ok = a.stat.samples > 0
@@ -908,7 +1100,7 @@ struct RptReport {
         }
         tiles += [
             RptTile(title: l.t("Базал", "Basal", "Basal"), value: p.u1(d.basalTotal), unit: "U", color: ink.basal),
-            RptTile(title: l.t("Болуси", "Boli", "Boluses"), value: p.u1(d.bolusTotal), unit: "U", color: ink.bolus),
+            RptTile(title: RptText.manual(l), value: p.u1(d.bolusTotal), unit: "U", color: ink.bolus),
             RptTile(title: "SMB", value: p.u1(d.smbTotal), unit: "U", color: ink.smb),
             RptTile(title: l.t("Общо", "Gesamt", "Total"), value: p.u1(d.insulinTotal), unit: "U")
         ]
@@ -1296,7 +1488,7 @@ struct RptReport {
             p.pen.text(b.name, x + width / 2, base + 13, min(9, step * 0.24), .regular, ink.secondary, .center)
         }
         p.y = base + 20
-        p.key([(ink.basal, l.t("базал", "Basal", "basal")), (ink.bolus, l.t("болуси", "Boli", "boluses")), (ink.smb, "SMB")])
+        p.key([(ink.basal, l.t("базал", "Basal", "basal")), (ink.bolus, l.t("ръчни болуси", "manuelle Boli", "manual boluses")), (ink.smb, l.t("автоматични (SMB)", "automatisch (SMB)", "automatic (SMB)"))])
         if isLong {
             p.note(l.t(
                 "Под всяка колона е първият ден от седмицата.", "Unter jeder Säule steht der erste Tag der Woche.",
@@ -1308,7 +1500,7 @@ struct RptReport {
         let perUnit = (a.bolus ?? 0) > 0 ? p.n(a.carbs / (a.bolus ?? 1), 1) : "-"
         p.tiles([
             RptTile(title: l.t("Базал", "Basal", "Basal"), value: p.n((a.basal ?? 0) / total * 100), unit: "%", color: ink.basal),
-            RptTile(title: l.t("Болуси", "Boli", "Boluses"), value: p.n((a.bolus ?? 0) / total * 100), unit: "%", color: ink.bolus),
+            RptTile(title: RptText.manual(l), value: p.n((a.bolus ?? 0) / total * 100), unit: "%", color: ink.bolus),
             RptTile(title: "SMB", value: p.n((a.smb ?? 0) / total * 100), unit: "%", color: ink.smb),
             RptTile(title: l.t("Грама на 1 U болус", "Gramm pro 1 U Bolus", "Grams per 1 U bolus"), value: perUnit, unit: "g")
         ])
@@ -1600,7 +1792,11 @@ struct RptReport {
 
         if isLong {
             let archived = Double(max(1, a.days.count))
-            func every(_ k: RptEventKind) -> String { a.events(k) > 0 ? p.n(archived / Double(a.events(k)), 1) : "-" }
+            func every(_ k: RptEventKind) -> String {
+                let spans = k == .site ? facts?.sites : facts?.reservoirs
+                if let days = RptFacts.mean(spans ?? []) { return p.n(days, 1) }
+                return a.events(k) > 0 ? p.n(archived / Double(a.events(k)), 1) : "-"
+            }
             if o.has(.pump) {
                 p.heading(l.t("Средно", "Im Mittel", "On average"))
                 let unit = l.t("дни", "Tage", "days")

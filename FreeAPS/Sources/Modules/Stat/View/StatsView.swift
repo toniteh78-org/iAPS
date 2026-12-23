@@ -67,7 +67,7 @@ struct StatsView: View {
         let loopsPerDay = round(Double(loopCount) / max(days, 1))
 
         return VStack(spacing: 10) {
-            HStack(spacing: 35) {
+            HStack(spacing: 16) {
                 VStack(spacing: 5) {
                     Text("Loops").font(.subheadline).foregroundColor(headline)
                     Text(loopsPerDay.formatted())
@@ -99,6 +99,9 @@ struct StatsView: View {
                     errorReasons.toggle()
                 }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 12)
             .overlay {
                 VStack {
                     if errorReasons {

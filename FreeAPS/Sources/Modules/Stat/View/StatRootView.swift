@@ -142,13 +142,14 @@ extension Stat {
 
         var body: some View {
             VStack(alignment: .center) {
-                chart().padding(.top, 20)
+                chart().padding(.top, 20).padding(.horizontal, 12)
                 Picker("Duration", selection: $selectedDuration) {
                     ForEach(Duration.allCases) { duration in
                         Text(NSLocalizedString(duration.rawValue, comment: "")).tag(Optional(duration))
                     }
                 }
-                .pickerStyle(.segmented).background(.cyan.opacity(0.2))
+                .pickerStyle(.segmented).background(.cyan.opacity(0.2), in: Capsule())
+                .padding(.horizontal, 12)
                 stats()
             }
             .dynamicTypeSize(...DynamicTypeSize.xLarge)

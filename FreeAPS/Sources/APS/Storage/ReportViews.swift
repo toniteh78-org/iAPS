@@ -138,7 +138,7 @@ enum RptShow: String, CaseIterable, Identifiable {
         case .days: return l.t("По дни", "Nach Tagen", "By day")
         case .food: return l.t("Храна, бележки и FPU", "Essen, Notizen und FPE", "Food, notes and FPU")
         case .micros: return l.t("Витамини и минерали", "Vitamine und Mineralstoffe", "Vitamins and minerals")
-        case .insulin: return l.t("Инсулин: болуси и SMB", "Insulin: Boli und SMB", "Insulin: boluses and SMB")
+        case .insulin: return l.t("Инсулин: ръчни болуси и SMB", "Insulin: manuelle Boli und SMB", "Insulin: manual boluses and SMB")
         case .basal: return l.t("Базал (изчислен)", "Basal (berechnet)", "Basal (calculated)")
         case .pump: return l.t("Помпа и грешки", "Pumpe und Fehler", "Pump and errors")
         case .algorithm: return l.t("Алгоритъм, Override и цели", "Algorithmus, Override, Ziele", "Algorithm, overrides, targets")
@@ -156,6 +156,9 @@ final class RptPrefs: ObservableObject {
     @Published var theme: RptThemeKind { didSet { store.set(theme.rawValue, forKey: "rpt.theme") } }
     @Published var economy: Bool { didSet { store.set(economy, forKey: "rpt.economy") } }
     @Published var hidden: Set<RptShow> { didSet { store.set(hidden.map { $0.rawValue }, forKey: "rpt.hidden") } }
+    /// Which view the overview uses and the cards of the own view.
+    @Published var layout: RptLayout { didSet { store.set(layout.rawValue, forKey: "rpt.view") } }
+    @Published var cards: [RptCard] { didSet { store.set(cards.map { $0.rawValue }, forKey: "rpt.cards") } }
     @Published var pdfHidden: Set<RptPdfPart> { didSet { store.set(pdfHidden.map { $0.rawValue }, forKey: "rpt.pdfHidden") } }
     /// U200 in the pump while iAPS is set to U100 with halved settings.
     @Published var u200: Bool { didSet { store.set(u200, forKey: "rpt.u200") } }
@@ -189,6 +192,8 @@ final class RptPrefs: ObservableObject {
         theme = RptThemeKind(rawValue: store.string(forKey: "rpt.theme") ?? "") ?? .light
         economy = store.bool(forKey: "rpt.economy")
         u200 = store.bool(forKey: "rpt.u200")
+        layout = RptLayout(rawValue: store.string(forKey: "rpt.view") ?? "") ?? .mine
+        cards = store.stringArray(forKey: "rpt.cards")?.compactMap { RptCard(rawValue: $0) } ?? RptCard.start
         name = store.string(forKey: "rpt.name") ?? ""
         if store.bool(forKey: "rpt.birthChosen") {
             _birth = Published(
@@ -394,6 +399,7 @@ struct RptRootView: View {
     @State private var range = RptRange()
     @State private var showFilters = false
     @State private var showExport = false
+    @State private var showArrange = false
 
     init(resolver: Resolver) {
         self.resolver = resolver
@@ -416,9 +422,49 @@ struct RptRootView: View {
         }
     }
 
+    /// The comparison also needs the period before.
+    private var loadFrom: Date {
+        tab == .overview && prefs.shown.contains(.compare) ? range.previous.first : range.first
+    }
+
+    private var titleRow: some View {
+        HStack(alignment: .center) {
+            Text(tab.headline(l)).font(.system(size: 34, weight: .bold)).foregroundColor(t.label)
+            Spacer(minLength: 8)
+            if tab == .overview { viewMenu }
+        }
+    }
+
+    private var viewMenu: some View {
+        Menu {
+            Picker("", selection: $prefs.layout) {
+                ForEach(RptLayout.allCases) { Text($0.title(l)).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Button {
+                prefs.layout = .mine
+                showArrange = true
+            } label: {
+                Label(l.t("Подреди „Моят“", "„Meine“ anordnen", "Arrange “Mine”"), systemImage: "line.3.horizontal")
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(prefs.layout.title(l)).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
+            }
+            .foregroundColor(t.accent)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 9)
+            .contentShape(Capsule())
+            .rptGlass()
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                titleRow
                 if tab != .profile { RptPeriodBar(range: $range, l: l, t: t) }
                 if tab != .profile, model.context.insulinFactor != 1 {
                     Text(RptText.realUnits(l)).font(.system(size: 12.5)).foregroundColor(t.secondary)
@@ -429,21 +475,24 @@ struct RptRootView: View {
             .padding(.top, 4)
             .padding(.bottom, 24)
         }
-        .refreshable { await model.ensure(from: range.first, force: true) }
+        .refreshable { await model.ensure(from: loadFrom, force: true) }
         .safeAreaInset(edge: .bottom) { tabBar }
-        .navigationTitle(tab.headline(l))
-        .navigationBarTitleDisplayMode(.large)
+        // The title stands in the page, next to the view menu. This one is only for the back button.
+        .navigationTitle(tab.title(l))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Button { showFilters = true } label: { Image(systemName: "line.3.horizontal.decrease") }
                 Button { showExport = true } label: { Image(systemName: "square.and.arrow.up") }
             }
         }
         .rptScreen(t)
-        .task(id: range.first) { await model.ensure(from: range.first) }
+        .task(id: loadFrom) { await model.ensure(from: loadFrom) }
+        .sheet(isPresented: $showArrange) { RptArrangeSheet(prefs: prefs) }
         .sheet(isPresented: $showFilters) { RptFilterSheet(prefs: prefs) }
         .sheet(isPresented: $showExport) { RptExportSheet(prefs: prefs, model: model, range: range) }
-        .onChange(of: prefs.u200) { Task { await model.ensure(from: range.first, force: true) } }
+        .onChange(of: prefs.u200) { Task { await model.ensure(from: loadFrom, force: true) } }
         .onChange(of: prefs.hidden) {
             if !tabs.contains(tab) { tab = .overview }
         }
@@ -484,9 +533,9 @@ struct RptRootView: View {
             RptMessage(text: RptText.noData(l), t: t)
         } else {
             switch tab {
-            case .pump: RptPumpTab(prefs: prefs, days: days, resolver: resolver)
+            case .pump: RptPumpTab(prefs: prefs, model: model, range: range, days: days, resolver: resolver)
             case .algorithm: RptAlgorithmTab(prefs: prefs, days: days, single: range.period == .day)
-            default: RptOverviewTab(prefs: prefs, days: days)
+            default: RptOverviewTab(prefs: prefs, model: model, range: range)
             }
         }
     }
@@ -651,138 +700,6 @@ struct RptEventRow: View {
         }
         .contentShape(Rectangle())
         .multilineTextAlignment(.leading)
-    }
-}
-
-// MARK: - Overview
-
-struct RptOverviewTab: View {
-    @ObservedObject var prefs: RptPrefs
-    let days: [RptDay]
-
-    private var l: RptLang { prefs.lang }
-    private var t: RptThemeKind { prefs.theme }
-
-    var body: some View {
-        let a = RptAverage(days)
-        if prefs.shows(.range) { rangeCard(a) }
-        if prefs.shows(.goals), a.glucoseDays > 0 { goalsCard(a) }
-        if !rows(a).isEmpty { RptRows(rows: rows(a), t: t) }
-        if a.stat.samples > 0 { typicalCard(a) }
-    }
-
-    private func rangeCard(_ a: RptAverage) -> some View {
-        let z = a.stat.rounded
-        let names = RptText.zoneNames(l)
-        let ranges = RptText.zoneRanges(prefs.mmol, l)
-        let ink = t.ink
-        let inside = l.t("в диапазон", "im Bereich", "in range")
-        return VStack(spacing: 10) {
-            RptCanvas { pen, size in
-                let x = Double(size.width) / 2
-                pen.ring(x, 80, 68, 18, a.stat.zones, ink)
-                pen.text("\(z[2])%", x, 90, 34, .bold, ink.label, .center)
-                pen.text(inside, x, 108, 12.5, .regular, ink.secondary, .center)
-            }
-            .frame(height: 162)
-            ForEach(0 ..< 5, id: \.self) { i in
-                HStack(spacing: 9) {
-                    Circle().fill(Color(ink.zones[i])).frame(width: 10, height: 10)
-                    Text(names[i]).foregroundColor(t.label)
-                    Spacer()
-                    Text(ranges[i]).font(.system(size: 13)).foregroundColor(t.secondary)
-                    Text("\(z[i])%").fontWeight(.semibold).foregroundColor(t.label).frame(width: 46, alignment: .trailing)
-                }
-                .font(.system(size: 15))
-            }
-        }
-        .padding(16)
-        .rptCard(t)
-    }
-
-    private func goalsCard(_ a: RptAverage) -> some View {
-        let shown = days.filter { $0.stat.samples > 0 }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(a.goalDays(prefs.goals))").font(.system(size: 36, weight: .bold)).foregroundColor(Color(t.ink.scoreText[2]))
-                Text(l.t("от \(a.glucoseDays) дни в целта", "von \(a.glucoseDays) Tagen im Ziel", "of \(a.glucoseDays) days on target"))
-                    .font(.system(size: 15, weight: .medium)).foregroundColor(t.label)
-                Spacer()
-                if let best = a.bestDay, shown.count > 1 {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(l.t("Най-добър ден", "Bester Tag", "Best day")).font(.system(size: 11.5)).foregroundColor(t.secondary)
-                        Text(RptFmt.short(best.date, l) + " · " + RptFmt.num(best.stat.inRange, 0, l) + "%")
-                            .font(.system(size: 15.5, weight: .semibold)).foregroundColor(t.label)
-                    }
-                }
-            }
-            if shown.count <= 7 {
-                HStack(spacing: 0) {
-                    ForEach(shown) { d in
-                        VStack(spacing: 5) {
-                            RptFace(score: d.stat.score(prefs.goals), theme: t)
-                            Text(RptFmt.short(d.date, l)).font(.system(size: 11)).foregroundColor(t.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-            } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 10), spacing: 6) {
-                    ForEach(shown) { d in RptFace(score: d.stat.score(prefs.goals), theme: t, size: 22) }
-                }
-            }
-            Text(RptText.goal(prefs.goals, l)).font(.system(size: 12)).foregroundColor(t.secondary)
-        }
-        .padding(16)
-        .rptCard(t)
-    }
-
-    private func rows(_ a: RptAverage) -> [(String, String)] {
-        let daily = days.count > 1 ? " " + l.t("на ден", "pro Tag", "per day") : ""
-        var out: [(String, String)] = []
-        if a.stat.samples > 0 {
-            out.append((
-                l.t("Средна глюкоза", "Mittlere Glukose", "Average glucose"),
-                RptFmt.glucose(a.stat.avg, mmol: prefs.mmol, l) + " " + RptFmt.unit(prefs.mmol)
-            ))
-            out.append(("GMI", RptFmt.num(a.stat.gmi, 1, l) + "%"))
-            out.append((l.t("Вариация CV", "Variation CV", "Variation CV"), RptFmt.num(a.stat.cv, 0, l) + "%"))
-        }
-        if prefs.shows(.food) {
-            out.append((l.t("Въглехидрати", "Kohlenhydrate", "Carbs") + daily, RptFmt.num(a.carbs, 0, l) + " g"))
-            out.append((l.fpu + daily, RptFmt.num(a.fpu, 1, l) + " = " + RptFmt.num(a.fpuGrams, 0, l) + " g"))
-        }
-        func u(_ v: Double?) -> String { v.map { RptFmt.num($0, 1, l) + " U" } ?? "-" }
-        if prefs.shows(.insulin) {
-            out.append((l.t("Болуси", "Boli", "Boluses") + daily, u(a.bolus)))
-            out.append(("SMB" + daily, u(a.smb)))
-        }
-        if prefs.shows(.basal) { out.append((l.t("Базал", "Basal", "Basal") + daily, u(a.basal))) }
-        if prefs.shows(.insulin), prefs.shows(.basal) {
-            out.append((l.t("Общо инсулин", "Insulin gesamt", "Total insulin") + daily, u(a.total)))
-        }
-        return out
-    }
-
-    private func typicalCard(_ a: RptAverage) -> some View {
-        let ink = t.ink
-        let mmol = prefs.mmol
-        let lang = l
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(l.t("Типичен ден", "Typischer Tag", "Typical day")).font(.system(size: 16, weight: .semibold)).foregroundColor(t.label)
-            RptCanvas { pen, size in
-                let w = Double(size.width) - 40
-                pen.grid(28, 0, w, 130, ink, step: 6)
-                let toY = pen.typical(a, 28, 0, w, 130, ink)
-                for v in [70.0, 180.0] {
-                    pen.text(RptFmt.glucose(v, mmol: mmol, lang), 24, toY(v) + 4, 10, .regular, ink.secondary, .right)
-                }
-                pen.hours(28, 146, w, ink, step: 6, size: 10.5)
-            }
-            .frame(height: 150)
-        }
-        .padding(16)
-        .rptCard(t)
     }
 }
 
@@ -1479,6 +1396,8 @@ struct RptFoodView: View {
 
 struct RptPumpTab: View {
     @ObservedObject var prefs: RptPrefs
+    @ObservedObject var model: RptModel
+    let range: RptRange
     let days: [RptDay]
     let resolver: Resolver
 
@@ -1503,6 +1422,17 @@ struct RptPumpTab: View {
         .padding(14)
         .rptCard(t)
         RptCannulaCard(l: l, t: t, resolver: resolver)
+        NavigationLink { RptSetView(prefs: prefs, model: model, range: range) } label: {
+            HStack {
+                Text(RptText.bolusesAndSet(l)).font(.system(size: 16, weight: .semibold)).foregroundColor(t.label)
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(t.secondary)
+            }
+            .padding(16)
+            .rptCard(t)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
             ForEach(RptEventKind.allCases) { k in
                 VStack(alignment: .leading, spacing: 4) {
@@ -2010,11 +1940,12 @@ struct RptFilterSheet: View {
         NavigationView {
             Form {
                 Section {
-                    ForEach(RptShow.allCases) { s in Toggle(s.title(l), isOn: binding(s)) }
+                    ForEach(RptShow.allCases.filter { $0 != .range }) { s in Toggle(s.title(l), isOn: binding(s)) }
                 } footer: {
                     Text(l.t(
-                        "Важи за екрана. За PDF избираш отделно.", "Gilt für den Bildschirm. Für das PDF wählst du getrennt.",
-                        "For the screen. The PDF has its own choice."
+                        "Картите в „Отчет“ подреждаш от бутона до заглавието. За PDF избираш отделно.",
+                        "Die Karten im „Bericht“ ordnest du mit dem Knopf neben dem Titel. Für das PDF wählst du getrennt.",
+                        "Arrange the cards of the report with the button next to its title. The PDF has its own choice."
                     ))
                 }
                 Section(header: Text(l.t("Цели", "Ziele", "Goals"))) {
@@ -2158,6 +2089,8 @@ struct RptExportSheet: View {
 
     private var days: [RptDay] { model.list(range.first, range.last) }
 
+    private var loadFrom: Date { prefs.pdfHidden.contains(.compare) ? range.first : range.previous.first }
+
     /// The same factor the loaded days were calculated with.
     private var factor: Double { model.context.insulinFactor }
 
@@ -2184,7 +2117,8 @@ struct RptExportSheet: View {
     private var report: RptReport {
         RptReport(
             days: days, options: options,
-            profile: RptSettingsCollector.collect(resolver: model.resolver, lang: prefs.lang, mmol: prefs.mmol, factor: factor)
+            profile: RptSettingsCollector.collect(resolver: model.resolver, lang: prefs.lang, mmol: prefs.mmol, factor: factor),
+            facts: RptFacts(all: model.days, range: range, context: model.context)
         )
     }
 
@@ -2274,7 +2208,7 @@ struct RptExportSheet: View {
             .environment(\.locale, l.locale)
         }
         .navigationViewStyle(.stack)
-        .task(id: range.first) { await model.ensure(from: range.first) }
+        .task(id: loadFrom) { await model.ensure(from: loadFrom) }
     }
 
     private var details: some View {

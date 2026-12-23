@@ -270,6 +270,38 @@ struct RptIsfChange {
     let toRatio: Double
 }
 
+/// Why the closed loop stood still.
+enum RptPauseReason: Int, CaseIterable, Identifiable {
+    case connection
+    case sensor
+    case suspended
+    case other
+
+    var id: Int { rawValue }
+
+    func title(_ l: RptLang) -> String {
+        switch self {
+        case .connection: return l.t("Загубена връзка с помпата", "Keine Verbindung zur Pumpe", "No connection to the pump")
+        case .sensor: return l.t("Без данни от сензора", "Keine Sensordaten", "No sensor data")
+        case .suspended: return l.t("Помпата е спряна", "Pumpe angehalten", "Pump suspended")
+        case .other: return l.t("Друга или неизвестна причина", "Andere oder unbekannte Ursache", "Other or unknown reason")
+        }
+    }
+}
+
+struct RptPause {
+    let start: Date
+    let end: Date
+    let reason: RptPauseReason
+}
+
+/// A bolus that ended before the whole dose was given.
+struct RptStopped {
+    let date: Date
+    let planned: Double
+    let given: Double
+}
+
 // MARK: - Glucose statistics
 
 struct RptGoals: Equatable {
@@ -350,6 +382,10 @@ struct RptDay: Identifiable {
     var overrides: [RptOverride] = []
     var targets: [RptTempTarget] = []
     var algo: [RptAlgo] = []
+    var stopped: [RptStopped] = []
+    /// Seconds of the day that the loop records cover, 0 when there are none.
+    var loopSeconds = 0.0
+    var pauses: [RptPause] = []
     var stat = RptStat()
 
     var id: Date { date }
@@ -363,6 +399,8 @@ struct RptDay: Identifiable {
     var kcal: Double { meals.reduce(0) { $0 + $1.kcal } }
     var fpu: Double { meals.reduce(0) { $0 + $1.fpu } }
     var fpuGrams: Double { meals.reduce(0) { $0 + $1.fpuGrams } }
+    /// Injected with a pen or syringe. It is part of `bolusTotal`.
+    var external: Double { insulin.reduce(0) { $0 + ($1.kind == .external ? $1.units : 0) } }
     var insulinTotal: Double? {
         guard let b = bolusTotal, let r = basalTotal else { return nil }
         return b + (smbTotal ?? 0) + r
@@ -423,6 +461,7 @@ struct RptAverage {
     let bolus: Double?
     let smb: Double?
     let total: Double?
+    let external: Double
     let micros: [MicroNutrient: Double]
 
     init(_ all: [RptDay]) {
@@ -444,11 +483,15 @@ struct RptAverage {
         bolus = meanOpt(known.compactMap { $0.bolusTotal })
         smb = meanOpt(known.compactMap { $0.smbTotal })
         total = meanOpt(known.compactMap { $0.insulinTotal })
+        external = mean(known.map { $0.external })
         let withMicros = food.map { $0.micros }.filter { !$0.isEmpty }
         var sums: [MicroNutrient: Double] = [:]
         for m in withMicros { for (k, v) in m { sums[k, default: 0] += v } }
         micros = sums.mapValues { $0 / Double(max(1, withMicros.count)) }
     }
+
+    /// Boluses that were given by hand with the pump.
+    var manual: Double? { bolus.map { max(0, $0 - external) } }
 
     func goalDays(_ g: RptGoals) -> Int { days.filter { $0.stat.samples > 0 && $0.stat.score(g) == 2 }.count }
     var glucoseDays: Int { days.filter { $0.stat.samples > 0 }.count }
@@ -579,6 +622,9 @@ struct RptPerson {
 struct RptContext {
     /// Start minute of the day and rate.
     var basal: [(minute: Int, rate: Double)] = []
+    /// ISF in mg/dL and the carb ratio, exactly as they stand in iAPS.
+    var isf: [(minute: Int, value: Double)] = []
+    var cr: [(minute: Int, value: Double)] = []
     var fpuFactor = 0.5
     /// New in 8.4.0: the conversion can be switched off in the FPU settings.
     var fpuActive = true
@@ -598,6 +644,18 @@ struct RptContext {
         return rate
     }
 
+    /// Average over 24 hours of values that start at a minute of the day.
+    static func dayMean(_ list: [(minute: Int, value: Double)]) -> Double? {
+        guard !list.isEmpty else { return nil }
+        var sum = 0.0
+        for step in 0 ..< 288 {
+            var now = list[list.count - 1].value
+            for e in list where e.minute <= step * 5 { now = e.value }
+            sum += now
+        }
+        return sum / 288
+    }
+
     static func make(_ resolver: Resolver) -> RptContext {
         var c = RptContext()
         if UserDefaults.standard.bool(forKey: "rpt.u200"), !iapsConverts { c.insulinFactor = 2 }
@@ -607,6 +665,19 @@ struct RptContext {
             c.basal = list
                 .map { (minute: $0.minutes, rate: NSDecimalNumber(decimal: $0.rate).doubleValue) }
                 .sorted { $0.minute < $1.minute }
+        }
+        if let storage = resolver.resolve(FileStorage.self) {
+            if let own = storage.retrieve(OpenAPS.Settings.insulinSensitivities, as: InsulinSensitivities.self) {
+                let toMg = own.units == .mmolL ? RptFmt.mgPerMmol : 1
+                c.isf = own.sensitivities
+                    .map { (minute: $0.offset, value: NSDecimalNumber(decimal: $0.sensitivity).doubleValue * toMg) }
+                    .sorted { $0.minute < $1.minute }
+            }
+            if let own = storage.retrieve(OpenAPS.Settings.carbRatios, as: CarbRatios.self) {
+                c.cr = own.schedule
+                    .map { (minute: $0.offset, value: NSDecimalNumber(decimal: $0.ratio).doubleValue) }
+                    .sorted { $0.minute < $1.minute }
+            }
         }
         if let s = resolver.resolve(SettingsManager.self)?.settings {
             c.fpuFactor = NSDecimalNumber(decimal: s.individualAdjustmentFactor).doubleValue
@@ -732,6 +803,7 @@ enum RptBuilder {
             readAlgo(&days, database, start, end, slot)
             readOverrides(&days, database, start, end)
             readLoopErrors(&days, database, start, end, slot)
+            readLoops(&days, database, start, end)
         }
         let firstPumpDay = readPump(&days, start, end, slot, c)
         database.performAndWait {
@@ -779,6 +851,7 @@ enum RptBuilder {
         d.basalTotal = d.basalTotal.map { $0 * f }
         d.bolusTotal = d.bolusTotal.map { $0 * f }
         d.smbTotal = d.smbTotal.map { $0 * f }
+        d.stopped = d.stopped.map { RptStopped(date: $0.date, planned: $0.planned * f, given: $0.given * f) }
         d.algo = d.algo.map { a in
             RptAlgo(
                 date: a.date, glucose: a.glucose, isf: a.isf / f, cr: a.cr / f, ratio: a.ratio, target: a.target,
@@ -1021,6 +1094,61 @@ enum RptBuilder {
         if let l = last { close(l) }
     }
 
+    // MARK: Closed loop
+
+    /// iAPS writes one record per loop. More than 12 minutes without a successful one is a pause.
+    /// Five minutes of it still belong to the last successful loop.
+    private static func readLoops(_ days: inout [RptDay], _ db: NSManagedObjectContext, _ start: Date, _ end: Date) {
+        let rows = RptDatabase.rows(
+            db, "LoopStatRecord", ["start", "loopStatus", "error"], dateKey: "start",
+            from: start.addingTimeInterval(-3600), to: end
+        )
+        guard let first = rows.first?["start"] as? Date else { return }
+        let stamps = days.flatMap { $0.glucose.map { $0.date } }
+        let now = min(Date(), end)
+        var pauses: [RptPause] = []
+        var last = first
+        var errors: [String] = []
+
+        func reason(_ from: Date, _ to: Date) -> RptPauseReason {
+            let stops = errors.filter { contains($0, ["suspend", "unterbroch", "angehalten", "спрян"]) }.count
+            let lost = errors.filter { contains($0, connectionWords) }.count
+            if stops + lost > 0 { return stops >= lost ? .suspended : .connection }
+            let slots = Set(stamps.filter { $0 >= from && $0 < to }.map { Int($0.timeIntervalSince1970 / 300) })
+            return Double(slots.count) < to.timeIntervalSince(from) / 300 * 0.5 ? .sensor : .other
+        }
+        func close(_ until: Date) {
+            if until.timeIntervalSince(last) > 720 {
+                let from = last.addingTimeInterval(300)
+                pauses.append(RptPause(start: from, end: until, reason: reason(from, until)))
+            }
+            last = until
+            errors = []
+        }
+
+        var recorded = Set<Date>()
+        for r in rows {
+            guard let when = r["start"] as? Date else { continue }
+            recorded.insert(Calendar.current.startOfDay(for: when))
+            if ((r["loopStatus"] as? String) ?? "").contains("Success") { close(when) } else {
+                errors.append((r["error"] as? String) ?? (r["loopStatus"] as? String) ?? "")
+            }
+        }
+        close(now)
+
+        for i in days.indices {
+            let a = max(days[i].date, first)
+            let b = min(days[i].end, now)
+            guard b > a else { continue }
+            let own = pauses.filter { $0.start < b && $0.end > a }
+            // Several days without any record are unknown, not a broken loop.
+            let unknown = !recorded.contains(days[i].date) && own.contains { $0.end.timeIntervalSince($0.start) > 3 * 86400 }
+            guard !unknown else { continue }
+            days[i].loopSeconds = b.timeIntervalSince(a)
+            days[i].pauses = own.map { RptPause(start: max($0.start, a), end: min($0.end, b), reason: $0.reason) }
+        }
+    }
+
     // MARK: Pump (archive)
 
     /// Returns the first day that the archive covers completely.
@@ -1029,10 +1157,13 @@ enum RptBuilder {
     ) -> Date? {
         var order: [String] = []
         var records: [String: [String: Any]] = [:]
+        var planned: [String: Double] = [:]
         for r in RptArchive.records(kind: "pump", from: start.addingTimeInterval(-86400), to: end) {
             guard let id = r["id"] as? String else { continue }
             if records[id] == nil { order.append(id) }
             records[id] = r // a corrected amount comes later and wins
+            // The pump first reports the whole dose and at the end what was really given.
+            if let amount = RptArchive.number(r["amount"]) { planned[id] = max(planned[id] ?? 0, amount) }
         }
         var firstDate: Date?
         var rates: [Date: Double] = [:]
@@ -1055,8 +1186,13 @@ enum RptBuilder {
                 pauses.append((date: when, on: false))
             case "Bolus", "Correction Bolus", "External Insulin", "Meal Bolus", "SMB", "Snack Bolus":
                 let units = RptArchive.number(r["amount"]) ?? 0
-                guard units > 0, let i = slot(when) else { continue }
-                let external = type == "External Insulin" || (r["isExternal"] as? Bool) == true
+                guard let i = slot(when) else { continue }
+                if let whole = planned[id], whole - units > 0.09 {
+                    days[i].stopped.append(RptStopped(date: when, planned: whole, given: units))
+                }
+                guard units > 0 else { continue }
+                // A bolus from the menu of the pump is marked external too, but only that one has a duration.
+                let external = type == "External Insulin" || ((r["isExternal"] as? Bool) == true && RptArchive.number(r["duration"]) == nil)
                 let smb = type == "SMB" || (r["isSMB"] as? Bool) == true
                 days[i].insulin.append(RptInsulin(date: when, units: units, kind: external ? .external : smb ? .smb : .bolus))
             case "Insulin Change", "Rewind":
@@ -1178,6 +1314,7 @@ enum RptBuilder {
         d.stat = RptStat.make(d.glucose.map { $0.mgdl })
         d.events.sort { $0.date < $1.date }
         d.insulin.sort { $0.date < $1.date }
+        d.stopped.sort { $0.date < $1.date }
         d.dots.sort { $0.date < $1.date }
         d.meals.sort { $0.date < $1.date }
 
