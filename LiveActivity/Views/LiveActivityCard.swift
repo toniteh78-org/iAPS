@@ -359,6 +359,9 @@ struct LiveActivityIslandDelta: View {
                 Text(context.state.change.isEmpty ? "--" : context.state.change)
             }
         }
+        // The same as the glucose on the other side
+        .font(.system(size: 18, weight: .bold))
+        .monospacedDigit()
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         .padding(.trailing, 4)
