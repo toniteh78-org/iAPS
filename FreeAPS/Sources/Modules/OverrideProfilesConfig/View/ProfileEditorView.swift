@@ -76,13 +76,14 @@ extension OverrideProfilesConfig {
                     .padding(.bottom, 16)
                 }
                 .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !isTyping { buttons }
                 }
             }
             .background { GlassPage(kind: .profile) }
             .watchKeyboard($isTyping)
+            .closesKeyboardOnTap()
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .navigationBarHidden(true)
             .alert(
@@ -495,10 +496,11 @@ extension OverrideProfilesConfig {
                         .padding(.bottom, 24)
                 }
                 .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
             }
             .background { GlassPage(kind: .profile) }
             .watchKeyboard($isTyping)
+            .closesKeyboardOnTap()
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .navigationBarHidden(true)
         }

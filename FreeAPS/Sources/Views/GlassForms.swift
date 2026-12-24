@@ -264,8 +264,75 @@ extension View {
         listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             .environment(\.defaultMinListRowHeight, 10)
+    }
+
+    /// A tap anywhere next to the number closes the keyboard. Buttons and switches still work with the same tap.
+    func closesKeyboardOnTap() -> some View {
+        background(KeyboardCloser().accessibilityHidden(true))
+    }
+}
+
+private struct KeyboardCloser: UIViewRepresentable {
+    func makeUIView(context _: Context) -> CloserView { CloserView() }
+    func updateUIView(_: CloserView, context _: Context) {}
+
+    final class CloserView: UIView, UIGestureRecognizerDelegate {
+        private weak var screen: UIView?
+
+        private lazy var tap: UITapGestureRecognizer = {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(close))
+            tap.cancelsTouchesInView = false
+            tap.delaysTouchesEnded = false
+            tap.delegate = self
+            return tap
+        }()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable) required init?(coder _: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            screen?.removeGestureRecognizer(tap)
+            screen = window == nil ? nil : ownScreen
+            screen?.addGestureRecognizer(tap)
+        }
+
+        /// The view of the screen this belongs to, not the whole window
+        private var ownScreen: UIView? {
+            var responder: UIResponder? = self
+            while let current = responder {
+                if let controller = current as? UIViewController { return controller.view }
+                responder = current.next
+            }
+            return nil
+        }
+
+        @objc private func close() {
+            screen?.endEditing(true)
+        }
+
+        func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // A tap in a number moves the cursor or goes to another number
+            var view = touch.view
+            while let current = view {
+                if current is UITextField || current is UITextView { return false }
+                view = current.superview
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
     }
 }
 

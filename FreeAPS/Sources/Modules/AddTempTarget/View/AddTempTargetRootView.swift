@@ -89,6 +89,7 @@ extension AddTempTarget {
             }
             .background { GlassPage(kind: .target) }
             .watchKeyboard($isTyping)
+            .closesKeyboardOnTap()
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .navigationBarHidden(true)
             .onAppear {
