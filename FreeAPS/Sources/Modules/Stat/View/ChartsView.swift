@@ -9,34 +9,32 @@ struct ChartsView: View {
     @Binding var highLimit: Decimal
     @Binding var lowLimit: Decimal
     @Binding var units: GlucoseUnits
-    @Binding var overrideUnit: Bool
+    /// The bar with low, in range and high stands beside the numbers instead of lying below the chart
     @Binding var standing: Bool
 
     private let conversionFactor = 0.0555
 
-    private var tirFormatter: NumberFormatter {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .none
-        return formatter
-    }
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
 
-    @Environment(\.colorScheme) var colorScheme
+    private var theme: AppTheme { AppTheme(palette, colorScheme) }
 
     var body: some View {
-        glucoseChart
-        Rectangle().fill(.cyan.opacity(0.2)).frame(maxHeight: 3)
-        if standing {
-            VStack {
-                tirChart
-                Rectangle().fill(.cyan.opacity(0.2)).frame(maxHeight: 3)
-                groupedGlucoseStatsLaying
-            }
-        } else {
-            HStack(spacing: 20) {
-                standingTIRchart
-                groupedGlucose
+        VStack(spacing: 14) {
+            glucoseChart.frame(height: 180)
+            if standing {
+                HStack(spacing: 18) {
+                    standingTIRchart.frame(height: 190)
+                    VStack(alignment: .leading, spacing: 16) { groupedGlucose }
+                }
+            } else {
+                lyingBar
+                Rectangle().fill(theme.line).frame(height: 0.7)
+                HStack(alignment: .firstTextBaseline, spacing: 8) { groupedGlucose }
             }
         }
+        .padding(16)
+        .glassCard(22)
     }
 
     init(
@@ -44,7 +42,6 @@ struct ChartsView: View {
         _ highLimit: Binding<Decimal>,
         _ lowLimit: Binding<Decimal>,
         _ units: Binding<GlucoseUnits>,
-        _ overrideUnit: Binding<Bool>,
         _ standing: Binding<Bool>
     ) {
         let request = NSFetchRequest<Readings>(entityName: "Readings")
@@ -56,7 +53,6 @@ struct ChartsView: View {
     _highLimit = highLimit
     _lowLimit = lowLimit
     _units = units
-    _overrideUnit = overrideUnit
     _standing = standing
     }
 
@@ -101,12 +97,19 @@ struct ChartsView: View {
         let sizeOfDataPoints: CGFloat = count < 20 ? 50 : count < 50 ? 35 : count > 2000 ? 5 : 15
 
         return Chart {
+            RectangleMark(
+                xStart: .value("Date", readings.last?.date ?? .now),
+                xEnd: .value("Date", readings.first?.date ?? .now),
+                yStart: .value("Low", Double(truncating: low as NSNumber)),
+                yEnd: .value("High", Double(truncating: high as NSNumber))
+            )
+            .foregroundStyle(theme.inRange.opacity(0.15))
             ForEach(readings.filter({ $0.glucose > Int(highLimit) })) { item in
                 PointMark(
                     x: .value("Date", item.date),
                     y: .value("High", Double(item.glucose) * (units == .mmolL ? self.conversionFactor : 1))
                 )
-                .foregroundStyle(.orange)
+                .foregroundStyle(theme.high)
                 .symbolSize(sizeOfDataPoints)
             }
             ForEach(
@@ -119,7 +122,7 @@ struct ChartsView: View {
                     x: .value("Date", item.date),
                     y: .value("In Range", Double(item.glucose) * (units == .mmolL ? conversionFactor : 1))
                 )
-                .foregroundStyle(.green)
+                .foregroundStyle(theme.inRange)
                 .symbolSize(sizeOfDataPoints)
             }
             ForEach(readings.filter({ $0.glucose < Int(lowLimit) })) { item in
@@ -127,7 +130,7 @@ struct ChartsView: View {
                     x: .value("Date", item.date),
                     y: .value("Low", Double(item.glucose) * (units == .mmolL ? conversionFactor : 1))
                 )
-                .foregroundStyle(.red)
+                .foregroundStyle(theme.low)
                 .symbolSize(sizeOfDataPoints)
             }
         }
@@ -143,51 +146,52 @@ struct ChartsView: View {
         }
     }
 
-    var tirChart: some View {
+    private var lyingBar: some View {
         let fetched = tir()
-        let low = lowLimit * (units == .mmolL ? Decimal(conversionFactor) : 1)
-        let high = highLimit * (units == .mmolL ? Decimal(conversionFactor) : 1)
+        let factor = units == .mmolL ? Decimal(conversionFactor) : 1
+        let digits = units == .mmolL ? HomeFormat.mmol : HomeFormat.whole
+        let low = HomeFormat.text(lowLimit * factor, digits)
+        let high = HomeFormat.text(highLimit * factor, digits)
 
-        let data: [ShapeModel] = [
-            .init(
-                type: NSLocalizedString(
-                    "Low",
-                    comment: ""
-                ) + " (≤\(low.formatted(.number.grouping(.never).rounded().precision(.fractionLength(1)))))",
-                percent: fetched[0].decimal
-            ),
-            .init(type: NSLocalizedString("In Range", comment: ""), percent: fetched[1].decimal),
-            .init(
-                type: NSLocalizedString(
-                    "High",
-                    comment: ""
-                ) + " (≥\(high.formatted(.number.grouping(.never).rounded().precision(.fractionLength(1)))))",
-                percent: fetched[2].decimal
-            )
-        ]
-        return Chart(data) { shape in
-            BarMark(
-                x: .value("TIR", shape.percent)
-            )
-            .foregroundStyle(by: .value("Group", shape.type))
-            .annotation(position: .top, alignment: .center) {
-                Text(
-                    "\(shape.percent, format: .number.precision(.fractionLength(0))) %"
-                ).font(.footnote).foregroundColor(.secondary)
+        return VStack(spacing: 7) {
+            GeometryReader { geo in
+                HStack(spacing: 0) {
+                    ForEach(0 ..< 3, id: \.self) { index in
+                        Rectangle()
+                            .fill([theme.low, theme.inRange, theme.high][index])
+                            .frame(width: geo.size.width * CGFloat(Double(truncating: fetched[index].decimal as NSNumber)) / 100)
+                    }
+                }
+            }
+            .frame(height: 13)
+            .background(theme.track)
+            .clipShape(Capsule())
+
+            HStack(alignment: .top) {
+                share("Low", fetched[0].decimal, "≤ " + low, theme.lowText, .leading)
+                Spacer(minLength: 4)
+                share("In Range", fetched[1].decimal, "> " + low + "  < " + high, theme.inRangeText, .center)
+                Spacer(minLength: 4)
+                share("High", fetched[2].decimal, "≥ " + high, theme.highText, .trailing)
             }
         }
-        .chartXAxis(.hidden)
-        .chartForegroundStyleScale([
-            NSLocalizedString(
-                "Low",
-                comment: ""
-            ) + " (≤\(low.formatted(.number.grouping(.never).rounded().precision(.fractionLength(1)))))": .red,
-            NSLocalizedString("In Range", comment: ""): .green,
-            NSLocalizedString(
-                "High",
-                comment: ""
-            ) + " (≥\(high.formatted(.number.grouping(.never).rounded().precision(.fractionLength(1)))))": .orange
-        ]).frame(maxHeight: 25)
+    }
+
+    private func share(
+        _ title: String,
+        _ percent: Decimal,
+        _ limits: String,
+        _ color: Color,
+        _ alignment: HorizontalAlignment
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 1) {
+            Text(verbatim: NSLocalizedString(title, comment: "") + " " + HomeFormat.text(percent, HomeFormat.whole) + "%")
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(color)
+            Text(verbatim: limits).font(.system(size: 11.5, weight: .medium)).foregroundStyle(theme.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 
     var standingTIRchart: some View {
@@ -244,66 +248,28 @@ struct ChartsView: View {
         ])
     }
 
-    var groupedGlucose: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            let glucose = fetchRequest
-            let mapGlucose = glucose.compactMap({ each in each.glucose })
-            if !mapGlucose.isEmpty {
-                let mapGlucoseAcuteLow = mapGlucose.filter({ $0 < Int16(3.3 / 0.0555) })
-                let mapGlucoseHigh = mapGlucose.filter({ $0 > Int16(11 / 0.0555) })
-                let mapGlucoseNormal = mapGlucose.filter({ $0 > Int16(3.8 / 0.0555) && $0 < Int16(7.9 / 0.0555) })
-                HStack {
-                    let value = Double(mapGlucoseHigh.count * 100 / mapGlucose.count)
-                    Text(units == .mmolL ? ">  11  " : ">  198 ").foregroundColor(.secondary)
-                    Text(value.formatted()).foregroundColor(.orange)
-                    Text("%").foregroundColor(.secondary)
-                }.font(.caption)
-                HStack {
-                    let value = Double(mapGlucoseNormal.count * 100 / mapGlucose.count)
-                    Text(units == .mmolL ? "3.9-7.8" : "70-140").foregroundColor(.secondary)
-                    Text(value.formatted()).foregroundColor(.green)
-                    Text("%").foregroundColor(.secondary)
-                }.font(.caption)
-                HStack {
-                    let value = Double(mapGlucoseAcuteLow.count * 100 / mapGlucose.count)
-                    Text(units == .mmolL ? "<  3.3 " : "<  59  ").foregroundColor(.secondary)
-                    Text(value.formatted()).foregroundColor(.red)
-                    Text("%").foregroundColor(.secondary)
-                }.font(.caption)
-            }
+    /// The same fixed limits as before
+    @ViewBuilder private var groupedGlucose: some View {
+        let values = fetchRequest.map { Int($0.glucose) }
+        if !values.isEmpty {
+            let veryHigh = values.filter { $0 > Int(11 / 0.0555) }.count * 100 / values.count
+            let normal = values.filter { $0 > Int(3.8 / 0.0555) && $0 < Int(7.9 / 0.0555) }.count * 100 / values.count
+            let veryLow = values.filter { $0 < Int(3.3 / 0.0555) }.count * 100 / values.count
+
+            group(units == .mmolL ? "< 3.3" : "< 59", veryLow, theme.lowText)
+            group(units == .mmolL ? "3.9-7.8" : "70-140", normal, theme.inRangeText)
+            group(units == .mmolL ? "> 11" : "> 198", veryHigh, theme.highText)
         }
     }
 
-    var groupedGlucoseStatsLaying: some View {
-        HStack {
-            let glucose = fetchRequest
-            let mapGlucose = glucose.compactMap({ each in each.glucose })
-            if !mapGlucose.isEmpty {
-                let mapGlucoseLow = mapGlucose.filter({ $0 < Int16(3.3 / 0.0555) })
-                let mapGlucoseNormal = mapGlucose.filter({ $0 > Int16(3.8 / 0.0555) && $0 < Int16(7.9 / 0.0555) })
-                let mapGlucoseAcuteHigh = mapGlucose.filter({ $0 > Int16(11 / 0.0555) })
-                HStack {
-                    let value = Double(mapGlucoseLow.count * 100 / mapGlucose.count)
-                    Text(units == .mmolL ? "< 3.3" : "< 59").font(.caption2).foregroundColor(.secondary)
-                    Text(value.formatted()).font(.caption).foregroundColor(value == 0 ? .green : .red)
-                    Text("%").font(.caption)
-                }
-                Spacer()
-                HStack {
-                    let value = Double(mapGlucoseNormal.count * 100 / mapGlucose.count)
-                    Text(units == .mmolL ? "3.9-7.8" : "70-140").foregroundColor(.secondary)
-                    Text(value.formatted()).foregroundColor(.green)
-                    Text("%").foregroundColor(.secondary)
-                }.font(.caption)
-                Spacer()
-                HStack {
-                    let value = Double(mapGlucoseAcuteHigh.count * 100 / mapGlucose.count)
-                    Text(units == .mmolL ? "> 11.0" : "> 198").font(.caption).foregroundColor(.secondary)
-                    Text(value.formatted()).font(.caption).foregroundColor(value == 0 ? .green : .orange)
-                    Text("%").font(.caption)
-                }
-            }
+    private func group(_ limits: String, _ percent: Int, _ color: Color) -> some View {
+        HStack(spacing: 5) {
+            Text(verbatim: limits).font(.system(size: 13, weight: .medium)).foregroundStyle(theme.secondary)
+            Text(verbatim: "\(percent)%").font(.system(size: 14.5, weight: .bold)).foregroundStyle(color)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .frame(maxWidth: standing ? nil : .infinity)
     }
 
     private func tir() -> [(decimal: Decimal, string: String)] {

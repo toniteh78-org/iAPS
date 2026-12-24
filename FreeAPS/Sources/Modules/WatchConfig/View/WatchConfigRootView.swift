@@ -16,14 +16,15 @@ extension WatchConfig {
                 Section(header: Text("Apple Watch")) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Buttons on the watch")
-                        GlassSegments(
+                        GlassSegmentsFirst(
                             items: [
                                 (WatchButtons.profile, NSLocalizedString("Profile", comment: "")),
                                 (WatchButtons.target, NSLocalizedString("Target", comment: "")),
                                 (WatchButtons.both, NSLocalizedString("Both", comment: ""))
                             ],
                             selection: state.watchButtons,
-                            height: 34
+                            height: 34,
+                            wait: 0.3
                         ) { state.watchButtons = $0 }
                     }
                     .padding(.vertical, 4)

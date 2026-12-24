@@ -300,6 +300,40 @@ struct GlassSegments<Value: Hashable>: View {
     }
 }
 
+/// The same row of choices for a choice with much work behind it, such as a setting which is written to a file.
+/// The pill moves at once and the work follows. The last choice is always carried out, also when the screen is closed.
+struct GlassSegmentsFirst<Value: Hashable>: View {
+    let items: [(value: Value, title: String)]
+    let selection: Value
+    var height: CGFloat = 28
+    /// How long the work waits. 0.3 is the time of the whole movement.
+    let wait: TimeInterval
+    let select: (Value) -> Void
+
+    private final class Last {
+        var number = 0
+    }
+
+    @State private var chosen: Value?
+    @State private var last = Last()
+
+    var body: some View {
+        GlassSegments(items: items, selection: chosen ?? selection, height: height) { value in
+            chosen = value
+            let last = self.last
+            last.number += 1
+            let number = last.number
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                // Only the last of several quick taps counts
+                guard number == last.number else { return }
+                select(value)
+            }
+        }
+        // Changed somewhere else, or carried out: the real value is shown again
+        .onChange(of: selection) { chosen = nil }
+    }
+}
+
 private struct SegmentStyle: ButtonStyle {
     func makeBody(configuration: ButtonStyleConfiguration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)

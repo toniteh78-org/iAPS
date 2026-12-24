@@ -9,6 +9,8 @@ enum LiveActivityPalette {
     static let inRange = Color(red: 0.19, green: 0.82, blue: 0.35)
     static let insulin = Color(red: 0.39, green: 0.61, blue: 1)
     static let carbs = Color(red: 1, green: 0.84, blue: 0.04)
+    static let zt = Color(red: 0.6, green: 0.51, blue: 1)
+    static let uam = Color(red: 1, green: 0.5, blue: 0.34)
     static let old = Color(white: 0.66)
     static let warning = Color(red: 1, green: 0.55, blue: 0.51)
     static let label = Color(white: 0.8)
@@ -119,6 +121,30 @@ struct GlucoseAgeLabel: View {
     }
 }
 
+/// The ring of the loop and the time of the last one. The same limits as before: 8 and 12 minutes.
+struct LoopTimeLabel: View {
+    let context: ActivityViewContext<LiveActivityAttributes>
+    let size: CGFloat
+
+    var body: some View {
+        let age = Date.now.timeIntervalSince(context.state.loopDate) / 60
+
+        HStack(spacing: 5) {
+            Circle()
+                .stroke(
+                    age > 12 ? LiveActivityPalette.low : age > 8 ? LiveActivityPalette.high : LiveActivityPalette.inRange,
+                    lineWidth: 2.2
+                )
+                .frame(width: size * 0.8, height: size * 0.8)
+            Text(context.state.loopDate, style: .time)
+                .font(.system(size: size, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Color(white: 0.9))
+        }
+        .lineLimit(1)
+    }
+}
+
 /// The card on the lock screen.
 struct LiveActivityCard: View {
     let context: ActivityViewContext<LiveActivityAttributes>
@@ -155,6 +181,7 @@ struct LiveActivityCard: View {
                 footer(curve, old: old)
             } else {
                 HStack {
+                    LoopTimeLabel(context: context, size: 12)
                     Spacer()
                     eventual(old: old)
                 }
@@ -199,6 +226,7 @@ struct LiveActivityCard: View {
 
     private func footer(_ curve: GlucoseCurve, old: Bool) -> some View {
         HStack {
+            LoopTimeLabel(context: context, size: 11.5)
             Spacer()
             eventual(old: old)
         }
@@ -226,12 +254,18 @@ struct GlucoseCurve {
         let to: CGPoint
     }
 
+    struct Forecast: Identifiable {
+        let id: Int
+        let color: Color
+        let dots: [CGPoint]
+    }
+
     static let past: TimeInterval = 3 * 60 * 60
     static let ahead: TimeInterval = 90 * 60
 
     let nowFraction: CGFloat
     let lines: [Line]
-    let dots: [CGPoint]
+    let forecasts: [Forecast]
     let last: CGPoint
     let lastColor: Color
     let band: ClosedRange<CGFloat>
@@ -240,15 +274,22 @@ struct GlucoseCurve {
         let points = zip(readings.dates, readings.values).sorted { $0.0 < $1.0 }
         guard let newest = points.last else { return nil }
 
-        // The insulin curve is the one which ends at the expected glucose
-        let predicted: [(Date, Int16)] = old ? [] : state.predictions?.iob.map { series in
-            zip(series.dates, series.values)
+        let all: [(series: LiveActivityAttributes.ValueSeries?, color: Color)] = [
+            (state.predictions?.zt, LiveActivityPalette.zt),
+            (state.predictions?.iob, LiveActivityPalette.insulin),
+            (state.predictions?.cob, LiveActivityPalette.carbs),
+            (state.predictions?.uam, LiveActivityPalette.uam)
+        ]
+        let predicted: [(points: [(Date, Int16)], color: Color)] = old ? [] : all.compactMap { item in
+            guard let series = item.series else { return nil }
+            let points = zip(series.dates, series.values)
                 .filter { $0.0 > newest.0 && $0.0 <= newest.0.addingTimeInterval(Self.ahead) }
-        } ?? []
+            return points.isEmpty ? nil : (points: points, color: item.color)
+        }
 
         let start = newest.0.addingTimeInterval(-Self.past)
         let length = Self.past + Self.ahead
-        let values = (points.map(\.1) + predicted.map(\.1)).map { Double($0) }
+        let values = (points.map(\.1) + predicted.flatMap { $0.points.map(\.1) }).map { Double($0) }
         let bottom = max(min(Double(state.chartLowThreshold) - 20, (values.min() ?? 0) - 8), 0)
         let top = max(Double(state.chartHighThreshold) + 30, (values.max() ?? 0) + 12)
         let height = max(top - bottom, 1)
@@ -272,7 +313,9 @@ struct GlucoseCurve {
                 to: place(pair.1)
             )
         }
-        dots = predicted.map { place($0) }
+        forecasts = predicted.enumerated().map { index, item in
+            Forecast(id: index, color: item.color, dots: item.points.map { place($0) })
+        }
         last = place(newest)
         lastColor = old ? LiveActivityPalette.old : state.color(for: newest.1)
 
@@ -301,13 +344,15 @@ struct GlucoseCurveView: View {
                     .stroke(line.color, style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
                 }
 
-                Path { path in
-                    for dot in curve.dots {
-                        let center = scaled(dot, size)
-                        path.addEllipse(in: CGRect(x: center.x - 1.5, y: center.y - 1.5, width: 3, height: 3))
+                ForEach(curve.forecasts) { forecast in
+                    Path { path in
+                        for dot in forecast.dots {
+                            let center = scaled(dot, size)
+                            path.addEllipse(in: CGRect(x: center.x - 1.4, y: center.y - 1.4, width: 2.8, height: 2.8))
+                        }
                     }
+                    .fill(forecast.color)
                 }
-                .fill(LiveActivityPalette.insulin)
 
                 Circle()
                     .fill(curve.lastColor)
@@ -332,13 +377,21 @@ struct LiveActivityIslandExpanded: View {
         HStack(alignment: .center, spacing: 8) {
             GlucoseHeadline(context: context)
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(context.state.iob + NSLocalizedString(" U", comment: "Insulin unit"))
-                    .font(.system(size: 22, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(LiveActivityPalette.insulin)
-                    .lineLimit(1)
-                GlucoseAgeLabel(context: context)
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 10) {
+                    Text(context.state.iob + NSLocalizedString(" U", comment: "Insulin unit"))
+                        .foregroundStyle(LiveActivityPalette.insulin)
+                    Text(context.state.cob + NSLocalizedString(" g", comment: "gram of carbs"))
+                        .foregroundStyle(LiveActivityPalette.carbs)
+                }
+                .font(.system(size: 21, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                HStack(spacing: 9) {
+                    LoopTimeLabel(context: context, size: 13)
+                    GlucoseAgeLabel(context: context)
+                }
             }
         }
         .padding(.horizontal, 12)

@@ -19,6 +19,8 @@ extension Bolus {
         @State private var confirmed: Decimal?
         @State private var isTyping = false
         @State private var showsCalculation = false
+        /// The parts of the calculation instead of the chart. Without a tap: only with much insulin on board.
+        @State private var choosesBreakdown: Bool?
         @State private var remoteBolus: String?
         @State private var isFinished = false
 
@@ -211,7 +213,7 @@ extension Bolus {
                 .font(.system(size: 15, weight: .medium))
                 .frame(maxWidth: .infinity, minHeight: 90)
                 .glassCard()
-            } else if state.predictions != nil {
+            } else if state.predictions != nil || showsBreakdown {
                 BolusForecast(
                     past: state.pastGlucose,
                     predictions: state.displayPredictions ? state.predictions : nil,
@@ -219,7 +221,9 @@ extension Bolus {
                     units: state.units,
                     low: state.lowLimit,
                     high: state.highLimit,
-                    showsChart: state.displayPredictions
+                    target: state.target / state.conversion,
+                    showsChart: state.displayPredictions,
+                    breakdown: showsBreakdown ? breakdown : nil
                 )
                 .padding(18)
                 .glassCard()
@@ -302,6 +306,8 @@ extension Bolus {
                 }
                 .font(.system(size: 16, weight: .medium))
 
+                if hasRecommendation { onBoardRow }
+
                 GlassNumberField(
                     value: amountBinding,
                     formatter: Self.amountFormatter,
@@ -324,6 +330,101 @@ extension Bolus {
                     RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(theme.insulin, lineWidth: 2)
                 }
             }
+        }
+
+        // MARK: Insulin on board
+
+        /// The insulin on board with which the calculation was made
+        private var onBoard: Decimal { -state.iobInsulinReduction }
+
+        /// At least half of the recommended bolus is already on board
+        private var isMuchOnBoard: Bool {
+            state.insulinCalculated > 0 && onBoard > 0 && onBoard * 2 >= state.insulinCalculated
+        }
+
+        private var showsBreakdown: Bool { hasRecommendation && (choosesBreakdown ?? isMuchOnBoard) }
+
+        private var onBoardRow: some View {
+            Button {
+                if isTyping {
+                    UIApplication.shared.endEditing()
+                    choosesBreakdown = true
+                } else {
+                    choosesBreakdown = !showsBreakdown
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    pair("On board", onBoard)
+                    pair("Algo wants", state.insulinRequired)
+                    Spacer(minLength: 0)
+                    Image(systemName: showsBreakdown && !isTyping ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isMuchOnBoard ? theme.highText : theme.secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .padding(.horizontal, 13)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(isMuchOnBoard ? theme.high.opacity(0.27) : theme.track.opacity(0.7))
+                }
+                .overlay {
+                    if isMuchOnBoard {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.high, lineWidth: 1)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+
+        private func pair(_ title: LocalizedStringKey, _ value: Decimal) -> some View {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(isMuchOnBoard ? theme.label : theme.secondary)
+                Text(verbatim: HomeFormat.text(value, BolusBreakdown.amount) + unit)
+                    .font(.system(size: 15.5, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(isMuchOnBoard ? theme.highText : theme.label)
+            }
+        }
+
+        /// Only for showing. Both ways are calculated from the numbers of the state, which itself is not changed.
+        /// The amount of the way in use is always the recommended one.
+        private var breakdown: BolusBreakdown {
+            let reading = state.manualGlucose > 0 ?
+                (state.units == .mmolL ? state.manualGlucose.asMmolL : state.manualGlucose) : state.currentBG
+            let glucose = state.isf == 0 || reading == 0 ? 0 : (reading - state.target) / state.isf
+            let trend = state.deltaBG == 0 ? 0 : state.fifteenMinInsulin
+            let parts = state.wholeCobInsulin + state.iobInsulinReduction + glucose + trend
+            let predicted = state.isf == 0 ? 0 : max((state.evBG - state.target) / state.isf, 0)
+            let factor = state.fraction * (state.useFattyMealCorrectionFactor ? state.fattyMealFactor : 1)
+
+            func bolus(_ insulin: Decimal) -> Decimal {
+                if state.minimumPrediction, state.minPredBG < state.threshold { return 0 }
+                let step = state.minBolus
+                guard step > 0 else { return 0 }
+                let rounded = Decimal(round(Double(truncating: (insulin * factor / step) as NSNumber))) * step
+                return min(max(rounded, 0), state.maxBolus)
+            }
+
+            return BolusBreakdown(
+                carbs: state.wholeCobInsulin,
+                onBoard: state.iobInsulinReduction,
+                glucose: glucose,
+                trend: trend,
+                target: state.target,
+                isf: state.isf,
+                insulin: state.eventualBG ? predicted : parts,
+                factor: factor,
+                byPrediction: state.eventualBG ? state.insulinCalculated :
+                    state.suggestion == nil ? nil : bolus(predicted),
+                without: state.eventualBG ? bolus(parts) : state.insulinCalculated,
+                isMuchOnBoard: isMuchOnBoard,
+                units: state.units
+            )
         }
 
         @ViewBuilder private var recommendation: some View {
@@ -413,7 +514,7 @@ extension Bolus {
             HStack(spacing: 12) {
                 if !state.waitForSuggestion, state.eventualBG ? state.suggestion != nil : true {
                     Button { showsCalculation = true } label: {
-                        Text("Why this much?")
+                        Label("Calculations", systemImage: "info.circle")
                             .font(.system(size: 15.5, weight: .medium))
                             .foregroundStyle(theme.insulinText)
                             .lineLimit(1)
@@ -607,6 +708,110 @@ enum FPUPreview {
     }
 }
 
+/// All parts of the calculation, of the predictions and of the calculator together
+struct BolusBreakdown {
+    let carbs: Decimal
+    let onBoard: Decimal
+    let glucose: Decimal
+    let trend: Decimal
+    /// target and ISF in the unit of the user
+    let target: Decimal
+    let isf: Decimal
+    /// before the factor
+    let insulin: Decimal
+    let factor: Decimal
+    /// nil: there is no prediction
+    let byPrediction: Decimal?
+    let without: Decimal
+    let isMuchOnBoard: Bool
+    let units: GlucoseUnits
+
+    static let amount = HomeFormat.number(2, minimum: 1)
+    static let signed = HomeFormat.number(2, sign: true, minimum: 1)
+}
+
+struct BolusBreakdownView: View {
+    let parts: BolusBreakdown
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    private let unit = NSLocalizedString(" U", comment: "Insulin unit")
+
+    var body: some View {
+        let theme = AppTheme(palette, colorScheme)
+
+        VStack(spacing: 7) {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 0) {
+                    row("Carbs", theme.carbsText, signed(parts.carbs), theme)
+                    row("On board", theme.insulinText, signed(parts.onBoard), theme, isMarked: parts.isMuchOnBoard)
+                    row("Glucose", theme.inRangeText, signed(parts.glucose), theme)
+                    row("Trend", theme.profileText, signed(parts.trend), theme)
+                }
+                VStack(spacing: 0) {
+                    row(
+                        "Target",
+                        theme.secondary,
+                        HomeFormat.text(parts.target, parts.units == .mmolL ? HomeFormat.mmol : HomeFormat.whole),
+                        theme
+                    )
+                    row("ISF", theme.secondary, HomeFormat.text(parts.isf, HomeFormat.one), theme)
+                    row("Insulin", theme.secondary, HomeFormat.text(parts.insulin, HomeFormat.two), theme)
+                    row("Factor", theme.secondary, "× " + HomeFormat.text(parts.factor, HomeFormat.two), theme)
+                }
+            }
+            Rectangle().fill(theme.line).frame(height: 0.7)
+            HStack(spacing: 8) {
+                result("By the prediction", parts.byPrediction, theme)
+                Spacer(minLength: 4)
+                result("Without it", parts.without, theme)
+            }
+            .padding(.horizontal, 6)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+
+    private func signed(_ value: Decimal) -> String {
+        value == 0 ? "0" : HomeFormat.text(value, BolusBreakdown.signed)
+    }
+
+    private func row(
+        _ title: LocalizedStringKey,
+        _ color: Color,
+        _ value: String,
+        _ theme: AppTheme,
+        isMarked: Bool = false
+    ) -> some View {
+        HStack(spacing: 4) {
+            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(color)
+            Spacer(minLength: 2)
+            Text(verbatim: value)
+                .font(.system(size: 14.5, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(theme.label)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 25)
+        .background {
+            if isMarked {
+                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.high.opacity(0.3))
+            }
+        }
+    }
+
+    private func result(_ title: LocalizedStringKey, _ value: Decimal?, _ theme: AppTheme) -> some View {
+        HStack(spacing: 5) {
+            Text(title).font(.system(size: 14.5, weight: .medium)).foregroundStyle(theme.label)
+            Text(verbatim: value.map { HomeFormat.text($0, HomeFormat.two) + unit } ?? "–")
+                .font(.system(size: 15, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(theme.insulinText)
+        }
+    }
+}
+
 /// The last two hours and the predictions
 struct BolusForecast: View {
     struct Reading: Equatable {
@@ -622,7 +827,11 @@ struct BolusForecast: View {
     let units: GlucoseUnits
     let low: Decimal
     let high: Decimal
+    /// mg/dL
+    let target: Decimal
     let showsChart: Bool
+    /// Shown at the place of the chart
+    var breakdown: BolusBreakdown?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appPalette) private var palette
@@ -652,10 +861,35 @@ struct BolusForecast: View {
             }
             .monospacedDigit()
 
-            if showsChart {
-                chart.frame(height: 138)
+            if let breakdown {
+                BolusBreakdownView(parts: breakdown).frame(height: 142, alignment: .top)
+            } else if showsChart {
+                chart.frame(height: 118)
+                legend.frame(height: 16)
             }
         }
+    }
+
+    private var legend: some View {
+        HStack(spacing: 0) {
+            entry("IOB", theme.insulin)
+            Spacer(minLength: 6)
+            entry("ZT", theme.zt)
+            Spacer(minLength: 6)
+            entry("COB", theme.carbs)
+            Spacer(minLength: 6)
+            entry("UAM", theme.uam)
+            Spacer(minLength: 6)
+            entry(NSLocalizedString("Target", comment: ""), theme.inRange)
+        }
+    }
+
+    private func entry(_ name: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(verbatim: name).font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.secondary)
+        }
+        .lineLimit(1)
     }
 
     private func value(_ glucose: Int) -> String {
@@ -705,12 +939,21 @@ struct BolusForecast: View {
             let y: (Double) -> CGFloat = { CGFloat(1 - ($0 - bottom) / max(top - bottom, 1)) * height }
             let upper = y(Double(truncating: high as NSNumber))
             let lower = y(Double(truncating: low as NSNumber))
+            let goal = y(Double(truncating: target as NSNumber))
 
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(theme.inRange.opacity(0.16))
                     .frame(width: width, height: max(lower - upper, 0))
                     .offset(y: upper)
+
+                if goal > 0, goal < height {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: goal))
+                        path.addLine(to: CGPoint(x: width, y: goal))
+                    }
+                    .stroke(theme.inRange.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
 
                 Path { path in
                     path.move(to: CGPoint(x: x(0), y: 0))

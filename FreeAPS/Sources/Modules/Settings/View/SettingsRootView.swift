@@ -184,6 +184,11 @@ extension Settings {
                     }
                     .buttonStyle(.plain)
                     line
+                    NavigationLink(destination: Stat.RootView(resolver: resolver)) {
+                        row("Statistics", SettingsIcon(image: "chart.line.uptrend.xyaxis", color: theme.high), value: nil)
+                    }
+                    .buttonStyle(.plain)
+                    line
                     link("Auto ISF", .autoISF, text: "Auto", theme.profile)
                     line
                     link("Bolus Calculator", .bolusCalculatorConfig, "plus.forwardslash.minus", theme.insulin)

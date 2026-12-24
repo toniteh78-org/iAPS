@@ -309,12 +309,68 @@ extension OverrideProfilesConfig {
                     settings.autoisf ? theme.inRange : .gray,
                     settings.autoisf ? theme.inRangeText : theme.secondary
                 )
+                for text in autoISFTexts(settings) {
+                    add(text, theme.ratio, theme.ratio)
+                }
             }
 
             if let succeeding = preset.succeeding, let next = presets.first(where: { $0.id == succeeding })?.name {
                 add(NSLocalizedString("then", comment: "Before the name of the next profile") + " " + next, theme.profile, theme.profileText)
             }
             return chips
+        }
+
+        /// The values of Auto ISF in this profile, only those which differ from the usual settings
+        private func autoISFTexts(_ settings: Auto_ISF) -> [String] {
+            let usual = state.currentSettings
+            var texts: [String] = []
+
+            func onOff(_ name: String, _ value: Bool, _ usual: Bool) {
+                guard value != usual else { return }
+                texts.append(
+                    name + " " + (
+                        value ? NSLocalizedString("on", comment: "Is switched on") :
+                            NSLocalizedString("off", comment: "Is switched off")
+                    )
+                )
+            }
+            func number(_ name: String, _ value: NSDecimalNumber?, _ usual: Decimal, digits: Int = 2, end: String = "") {
+                guard let value = value as Decimal?, value.rounded(to: 3) != usual.rounded(to: 3) else { return }
+                texts.append(name + " " + HomeFormat.text(value, HomeFormat.number(digits)) + end)
+            }
+
+            onOff("Auto CR", settings.autocr, usual.autocr)
+            guard settings.autoisf else { return texts }
+
+            number("Min", settings.autoisf_min, usual.autoisf_min)
+            number("Max", settings.autoisf_max, usual.autoisf_max)
+            onOff("B30", settings.use_B30, usual.use_B30)
+            onOff("Keto", settings.ketoProtect, usual.ketoProtect)
+            onOff("Accel", settings.enableBGacceleration, usual.enableBGacceleration)
+            number("SMB IOB", settings.iobThresholdPercent, usual.iobThresholdPercent, digits: 0, end: "%")
+
+            let least = (settings.smbDeliveryRatioMin ?? 0.5) as Decimal
+            let most = (settings.smbDeliveryRatioMax ?? 0.5) as Decimal
+            if least != usual.smbDeliveryRatioMin || most != usual.smbDeliveryRatioMax {
+                texts.append(
+                    "SMB ratio " + HomeFormat.text(least, HomeFormat.two) + "-" + HomeFormat.text(most, HomeFormat.two)
+                )
+            }
+            if let range = settings.smbDeliveryRatioBGrange as Decimal?,
+               range.rounded(to: 2) != usual.smbDeliveryRatioBGrange.rounded(to: 2)
+            {
+                texts.append("SMB Range " + glucose(range))
+            }
+
+            number("low", settings.lowerISFrangeWeight, usual.lowerISFrangeWeight, digits: 3)
+            number("high", settings.higherISFrangeWeight, usual.higherISFrangeWeight, digits: 3)
+            if settings.enableBGacceleration {
+                number("accel", settings.bgAccelISFweight, usual.bgAccelISFweight, digits: 3)
+                number("brake", settings.bgBrakeISFweight, usual.bgBrakeISFweight, digits: 3)
+            }
+            number("dura", settings.autoISFhourlyChange, usual.autoISFhourlyChange, digits: 3)
+            number("pp", settings.postMealISFweight, usual.postMealISFweight, digits: 3)
+            return texts
         }
 
         private func glucose(_ mgdl: Decimal) -> String {

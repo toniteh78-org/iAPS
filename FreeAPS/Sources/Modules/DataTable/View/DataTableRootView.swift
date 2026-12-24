@@ -84,23 +84,10 @@ extension DataTable {
         }
 
         var body: some View {
-            VStack {
-                GlassSegments(
-                    items: Mode.allCases.map { ($0, $0.name) },
-                    selection: state.mode,
-                    height: 34
-                ) { state.mode = $0 }
-                    .padding(.horizontal)
-
-                Form {
-                    switch state.mode {
-                    case .treatments:
-                        treatmentsList
-                    case .glucose: glucoseList
-                    }
-                }
-                // Only the choice moves, the long list changes at once
-                .animation(nil, value: state.mode)
+            HistoryPages(mode: state.mode) {
+                Form { treatmentsList }
+            } glucose: {
+                Form { glucoseList }
             }
             .dynamicTypeSize(...DynamicTypeSize.large)
             .navigationTitle("History")
@@ -713,5 +700,55 @@ extension DataTable {
                 )
             }.sorted(by: { $0.value > $1.value })
         }
+    }
+}
+
+/// Both lists stay ready, so a tap only shows the other one. The choice is kept here and not in the state:
+/// a change of the state would build the long lists again, and the button stood still until that was done.
+private struct HistoryPages<Treatments: View, Readings: View>: View {
+    @State private var mode: DataTable.Mode
+    /// The hidden list is built when the screen is already open
+    @State private var isReady = false
+
+    private let treatments: Treatments
+    private let glucose: Readings
+
+    init(
+        mode: DataTable.Mode,
+        @ViewBuilder treatments: () -> Treatments,
+        @ViewBuilder glucose: () -> Readings
+    ) {
+        _mode = State(initialValue: mode)
+        self.treatments = treatments()
+        self.glucose = glucose()
+    }
+
+    var body: some View {
+        VStack {
+            GlassSegments(
+                items: DataTable.Mode.allCases.map { ($0, $0.name) },
+                selection: mode,
+                height: 34
+            ) { mode = $0 }
+                .padding(.horizontal)
+
+            ZStack {
+                if isReady || mode == .treatments { page(treatments, isShown: mode == .treatments) }
+                if isReady || mode == .glucose { page(glucose, isShown: mode == .glucose) }
+            }
+            // Only the choice moves, the list changes at once
+            .animation(nil, value: mode)
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            isReady = true
+        }
+    }
+
+    private func page<Page: View>(_ page: Page, isShown: Bool) -> some View {
+        page
+            .opacity(isShown ? 1 : 0)
+            .allowsHitTesting(isShown)
+            .accessibilityHidden(!isShown)
     }
 }

@@ -6,9 +6,6 @@ struct StatsView: View {
     @FetchRequest var fetchRequest: FetchedResults<LoopStatRecord>
     @FetchRequest var fetchRequestReadings: FetchedResults<Readings>
 
-    @State var headline: Color = .secondary
-    @State var errorReasons: Bool = false
-
     @Binding var highLimit: Decimal
     @Binding var lowLimit: Decimal
     @Binding var units: GlucoseUnits
@@ -20,14 +17,40 @@ struct StatsView: View {
     private let from: Date
     private let settings: String
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    private var theme: AppTheme { AppTheme(palette, colorScheme) }
+
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
+            glucoseCards
             loops
-            Divider()
-            hba1c
-            Divider()
-            bloodGlucose
         }
+    }
+
+    // MARK: Parts
+
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 4) { content() }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 13)
+            .frame(maxWidth: .infinity)
+            .glassCard(22)
+    }
+
+    private func value(_ title: LocalizedStringKey, _ text: String) -> some View {
+        VStack(spacing: 4) {
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(theme.secondary)
+            Text(verbatim: text).font(.system(size: 18, weight: .bold)).monospacedDigit().foregroundStyle(theme.label)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func number(_ value: Double, _ digits: Int) -> String {
+        value.formatted(.number.grouping(.never).rounded().precision(.fractionLength(digits)))
     }
 
     init(
@@ -76,49 +99,19 @@ struct StatsView: View {
         // Round
         let loopsPerDay = round(Double(loopCount) / max(days, 1))
 
-        return VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                VStack(spacing: 5) {
-                    Text("Loops").font(.subheadline).foregroundColor(headline)
-                    Text(loopsPerDay.formatted())
-                }
-                VStack(spacing: 5) {
-                    Text("Interval").font(.subheadline).foregroundColor(headline)
-                    Text(intervalAverage.formatted(.number.grouping(.never).rounded().precision(.fractionLength(1))) + " min")
-                }
-                VStack(spacing: 5) {
-                    Text("Duration").font(.subheadline).foregroundColor(headline)
-                    Text(
-                        (medianDuration * 60)
-                            .formatted(.number.grouping(.never).rounded().precision(.fractionLength(1))) + " s"
-                    )
-                }
-                VStack(spacing: 5) {
-                    let succesPercentage = successRate ?? 100
-                    HStack {
-                        Text("Success").foregroundColor(headline)
-                        if succesPercentage != 100 {
-                            Image(systemName: "info.circle").foregroundStyle(.blue)
-                        }
-                    }.font(.subheadline)
-                    Text(
-                        (succesPercentage / 100)
-                            .formatted(.percent.grouping(.never).rounded().precision(.fractionLength(1)))
-                    )
-                }.onTapGesture {
-                    errorReasons.toggle()
-                }
+        let nonCompleted = loopCount - successsNR
+
+        return VStack(spacing: 12) {
+            card {
+                value("Loops", loopsPerDay.formatted())
+                value("Interval", number(intervalAverage, 1) + " " + NSLocalizedString("min", comment: ""))
+                value("Takes", number(medianDuration * 60, 1) + " " + NSLocalizedString("sec", comment: "Short form for seconds"))
+                value(
+                    "Success rate",
+                    ((successRate ?? 100) / 100).formatted(.percent.grouping(.never).rounded().precision(.fractionLength(1)))
+                )
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .padding(.horizontal, 12)
-            .overlay {
-                VStack {
-                    if errorReasons {
-                        errors(loopCount - successsNR)
-                    }
-                }
-            }
+            if nonCompleted > 0 { errors(nonCompleted) }
         }
     }
 
@@ -148,125 +141,56 @@ struct StatsView: View {
         return sorted[length / 2]
     }
 
-    private func errors(_ nonCompleted: Int) -> some View {
-        ZStack {
-            if nonCompleted > 0 {
-                let errors = fetchRequest.compactMap(\.error)
-                if errors.isNotEmpty {
-                    let mostFrequent = errors.mostFrequent()?.description ?? ""
-                    let mostFrequentCount = errors.filter({ $0 == mostFrequent }).count
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color(.systemGray2))
-                        .frame(width: 380, height: 200)
-                        .shadow(radius: 5)
-                        .overlay {
-                            ZStack {
-                                Text("Success = Started / Completed (loops)")
-                                    .padding(.horizontal, 5)
-                                    .padding(.top, 20)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxHeight: .infinity, alignment: .top)
-                                VStack {
-                                    Text(
-                                        NSLocalizedString("Most Frequent Error", comment: "Loop Statistics pop-up") +
-                                            " (\(mostFrequentCount) " +
-                                            NSLocalizedString("of", comment: "") +
-                                            " \(nonCompleted)):"
-                                    )
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 3)
-                                    .bold()
-                                    Text(mostFrequent)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .frame(maxHeight: .infinity, alignment: .bottom)
-                                .padding(.horizontal, 20)
-                                .padding(.bottom, 20)
-                            }
-                        }
-                }
-            }
-        }
-        .offset(y: -160)
-        .onTapGesture { errorReasons.toggle() }
-    }
+    @ViewBuilder private func errors(_ nonCompleted: Int) -> some View {
+        let errors = fetchRequest.compactMap(\.error)
+        if errors.isNotEmpty {
+            let mostFrequent = errors.mostFrequent()?.description ?? ""
+            let mostFrequentCount = errors.filter({ $0 == mostFrequent }).count
 
-    var hba1c: some View {
-        HStack(spacing: 50) {
-            let useUnit: GlucoseUnits = (units == .mmolL && overrideUnit) ? .mgdL :
-                (units == .mgdL && overrideUnit || units == .mmolL) ? .mmolL : .mgdL
-            let hba1cs = glucoseStats()
-            let glucose = fetchRequestReadings
-            // First date
-            let previous = glucose.last?.date ?? Date()
-            // Days
-            let numberOfDays = -1 * previous.timeIntervalSinceNow / 8.64E4
-
-            let hba1cString = (
-                useUnit == .mmolL ? hba1cs.ifcc
-                    .formatted(.number.grouping(.never).rounded().precision(.fractionLength(1))) : hba1cs.ngsp
-                    .formatted(.number.grouping(.never).rounded().precision(.fractionLength(1)))
-                    + " %"
-            )
-            VStack(spacing: 5) {
-                Text("HbA1C").font(.subheadline).foregroundColor(headline)
-                Text(hba1cString)
-            }
-            VStack(spacing: 5) {
-                Text("SD").font(.subheadline).foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 5) {
                 Text(
-                    hba1cs.sd
-                        .formatted(
-                            .number.grouping(.never).rounded()
-                                .precision(.fractionLength(units == .mmolL ? 1 : 0))
-                        )
+                    verbatim: NSLocalizedString("Most Frequent Error", comment: "Loop Statistics pop-up") +
+                        " (\(mostFrequentCount) " + NSLocalizedString("of", comment: "") + " \(nonCompleted))"
                 )
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(theme.secondary)
+                Text(verbatim: mostFrequent)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(theme.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Success = Started / Completed (loops)")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(theme.secondary)
             }
-            VStack(spacing: 5) {
-                Text("CV").font(.subheadline).foregroundColor(.secondary)
-                Text(hba1cs.cv.formatted(.number.grouping(.never).rounded().precision(.fractionLength(0))))
-            }
-            VStack(spacing: 5) {
-                Text("Days").font(.subheadline).foregroundColor(.secondary)
-                Text(numberOfDays.formatted(.number.grouping(.never).rounded().precision(.fractionLength(1))))
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .glassCard(22)
         }
     }
 
-    var bloodGlucose: some View {
-        HStack(spacing: 30) {
-            let bgs = glucoseStats()
+    private var glucoseCards: some View {
+        let useUnit: GlucoseUnits = (units == .mmolL && overrideUnit) ? .mgdL :
+            (units == .mgdL && overrideUnit || units == .mmolL) ? .mmolL : .mgdL
+        let stats = glucoseStats()
+        // First date
+        let previous = fetchRequestReadings.last?.date ?? Date()
+        // Days
+        let numberOfDays = -1 * previous.timeIntervalSinceNow / 8.64E4
+        let digits = units == .mmolL ? 1 : 0
 
-            let glucose = fetchRequestReadings
-            // First date
-            let previous = glucose.last?.date ?? Date()
-            // Last date (recent)
-            let numberOfDays = -1 * previous.timeIntervalSinceNow / 8.64E4
-
-            VStack(spacing: 5) {
-                Text(numberOfDays < 1 ? "Readings" : "Readings / 24h").font(.subheadline)
-                    .foregroundColor(.secondary)
-                Text(bgs.readings.formatted(.number.grouping(.never).rounded().precision(.fractionLength(0))))
+        return VStack(spacing: 12) {
+            card {
+                value("HbA1C", useUnit == .mmolL ? number(stats.ifcc, 1) : number(stats.ngsp, 1) + " %")
+                value("SD", number(stats.sd, digits))
+                value("CV", number(stats.cv, 0))
+                value("Days", number(numberOfDays, 1))
             }
-            VStack(spacing: 5) {
-                Text("Average").font(.subheadline).foregroundColor(headline)
-                Text(
-                    bgs.average
-                        .formatted(
-                            .number.grouping(.never).rounded()
-                                .precision(.fractionLength(units == .mmolL ? 1 : 0))
-                        )
-                )
-            }
-            VStack(spacing: 5) {
-                Text("Median").font(.subheadline).foregroundColor(.secondary)
-                Text(
-                    bgs.median
-                        .formatted(
-                            .number.grouping(.never).rounded()
-                                .precision(.fractionLength(units == .mmolL ? 1 : 0))
-                        )
-                )
+            card {
+                value(numberOfDays < 1 ? "Measurements" : "Meas. / 24 h", number(stats.readings, 0))
+                value("Mean", number(stats.average, digits))
+                value("Median", number(stats.median, digits))
+                // The fourth column stays empty, so the numbers stand below each other
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
             }
         }
     }
@@ -327,37 +251,6 @@ struct StatsView: View {
             readings: Double(countReadings) / denominator
         )
         return output
-    }
-
-    private func tir() -> [(decimal: Decimal, string: String)] {
-        let glucose = fetchRequestReadings
-        let justGlucoseArray = glucose.compactMap({ each in Int(each.glucose as Int16) })
-        let totalReadings = justGlucoseArray.count
-
-        guard totalReadings > 0 else {
-            return [
-                (decimal: 0, string: "Low"),
-                (decimal: 0, string: "NormaL"),
-                (decimal: 0, string: "High")
-            ]
-        }
-
-        let hyperArray = glucose.filter({ $0.glucose >= Int(highLimit) })
-        let hyperReadings = hyperArray.compactMap({ each in each.glucose as Int16 }).count
-        let hyperPercentage = Double(hyperReadings) / Double(totalReadings) * 100
-
-        let hypoArray = glucose.filter({ $0.glucose <= Int(lowLimit) })
-        let hypoReadings = hypoArray.compactMap({ each in each.glucose as Int16 }).count
-        let hypoPercentage = Double(hypoReadings) / Double(totalReadings) * 100
-
-        let tir = 100 - (hypoPercentage + hyperPercentage)
-
-        var array: [(decimal: Decimal, string: String)] = []
-        array.append((decimal: Decimal(hypoPercentage), string: "Low"))
-        array.append((decimal: Decimal(tir), string: "NormaL"))
-        array.append((decimal: Decimal(hyperPercentage), string: "High"))
-
-        return array
     }
 }
 

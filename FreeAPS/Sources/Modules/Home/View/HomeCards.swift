@@ -9,6 +9,8 @@ struct HomeTodayCard: View {
     let low: Decimal
     let high: Decimal
     let loops: Int
+    /// The readings of today, for each of which a loop is expected
+    let loopReadings: Int
     let loopPercent: Double
     /// Average time between two loops, "5.1 min"
     let interval: String
@@ -48,21 +50,42 @@ struct HomeTodayCard: View {
             .frame(height: 12)
             .background(theme.track)
             .clipShape(Capsule())
-            HStack(alignment: .top) {
-                Text(
-                    verbatim: NSLocalizedString("Loops", comment: "") + " \(loops) · " +
-                        HomeFormat.text(Decimal(loopPercent), HomeFormat.one) + "%" + intervalText
-                )
-                Spacer(minLength: 12)
+            if !outside.isEmpty {
                 Text(
                     verbatim: outside
                         .map { "\(Int($0.percent))% " + NSLocalizedString($0.id, comment: "").lowercased() }
                         .joined(separator: " · ")
                 )
-                .multilineTextAlignment(.trailing)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(theme.secondary)
             }
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(theme.secondary)
+
+            HStack(alignment: .firstTextBaseline) {
+                Text(
+                    verbatim: NSLocalizedString("Loops", comment: "") + " \(loops) " +
+                        NSLocalizedString("of", comment: "") + " \(loopReadings) " +
+                        NSLocalizedString("measurements", comment: "Loops 238 of 245 measurements")
+                )
+                .foregroundStyle(theme.label)
+                Spacer(minLength: 12)
+                Text(verbatim: HomeFormat.text(Decimal(loopPercent), HomeFormat.one) + "%")
+                    .fontWeight(.bold)
+                    .foregroundStyle(loopPercent >= 90 ? theme.inRangeText : loopPercent >= 75 ? theme.highText : theme.lowText)
+            }
+            .font(.system(size: 14, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.top, 2)
+            GlassBar(
+                fraction: loopPercent / 100,
+                color: loopPercent >= 90 ? theme.inRange : loopPercent >= 75 ? theme.high : theme.low,
+                height: 10
+            )
+            if loops > 1 {
+                Text(verbatim: intervalText)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(theme.secondary)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity)
@@ -71,8 +94,7 @@ struct HomeTodayCard: View {
     }
 
     private var intervalText: String {
-        guard loops > 1 else { return "" }
-        return " · " + NSLocalizedString("every", comment: "Loops: every 5 min") + " " + interval.replacingOccurrences(
+        NSLocalizedString("average interval", comment: "Between two loops") + " " + interval.replacingOccurrences(
             of: " min",
             with: " " + NSLocalizedString("min", comment: "Short form for minutes")
         )
@@ -96,6 +118,61 @@ struct HomeTodayCard: View {
             Part(id: "High", percent: high, color: theme.high),
             Part(id: "Very High", percent: veryHigh, color: theme.veryOut)
         ]
+    }
+}
+
+/// The glucose of the last 24 hours as small dots, in the header of the scrolled home screen
+struct HomeMiniChart: View, Equatable {
+    struct Point: Equatable {
+        let date: Date
+        /// mg/dL
+        let glucose: Int
+    }
+
+    let points: [Point]
+    let low: Decimal
+    let high: Decimal
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    nonisolated static func == (lhs: HomeMiniChart, rhs: HomeMiniChart) -> Bool {
+        lhs.points == rhs.points && lhs.low == rhs.low && lhs.high == rhs.high
+    }
+
+    var body: some View {
+        let theme = AppTheme(palette, colorScheme)
+
+        Canvas { context, size in
+            let day: TimeInterval = 24 * 3600
+            let start = Date.now.addingTimeInterval(-day)
+            let shown = points.filter { $0.date >= start }
+            let low = Double(truncating: self.low as NSNumber)
+            let high = Double(truncating: self.high as NSNumber)
+            let bottom = min(Double(shown.map(\.glucose).min() ?? 60), low) - 10
+            let top = max(Double(shown.map(\.glucose).max() ?? 200), high) + 10
+            func y(_ value: Double) -> CGFloat {
+                CGFloat(1 - (value - bottom) / max(top - bottom, 1)) * size.height
+            }
+
+            context.fill(
+                Path(roundedRect: CGRect(x: 0, y: y(high), width: size.width, height: max(y(low) - y(high), 0)), cornerRadius: 4),
+                with: .color(theme.inRange.opacity(theme.dark ? 0.2 : 0.15))
+            )
+
+            var paths = [Path(), Path(), Path()]
+            for point in shown {
+                let value = Double(point.glucose)
+                let place = CGPoint(x: CGFloat(point.date.timeIntervalSince(start) / day) * size.width, y: y(value))
+                paths[value < low ? 0 : value < high ? 1 : 2]
+                    .addEllipse(in: CGRect(x: place.x - 1.1, y: place.y - 1.1, width: 2.2, height: 2.2))
+            }
+            for (path, color) in zip(paths, [theme.low, theme.inRange, theme.high]) {
+                context.fill(path, with: .color(color))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

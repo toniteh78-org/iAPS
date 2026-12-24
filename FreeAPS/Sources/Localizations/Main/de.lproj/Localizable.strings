@@ -4333,3 +4333,23 @@ Enact a temp Basal or a temp target */
 
 /* Watch, no answer from the phone */
 "Look at the phone before you try again." = "Sieh auf dem Telefon nach, bevor du es noch einmal versuchst.";
+
+/* Bolus, one line above the amount: insulin on board and what the algorithm asks for */
+"On board" = "An Bord";
+"Algo wants" = "Algo will";
+
+/* Bolus, the calculated amount in two ways */
+"By the prediction" = "Laut Prognose";
+"Without it" = "Ohne sie";
+
+/* Home, card Today: Loops 238 of 245 measurements */
+"measurements" = "Messungen";
+"average interval" = "mittleres Intervall";
+
+/* Statistics */
+"Measurements" = "Messungen";
+"Meas. / 24 h" = "Mess. / 24 h";
+"Mean" = "Mittel";
+"Takes" = "Dauer";
+"Success rate" = "Erfolg";
+"sec" = "s";

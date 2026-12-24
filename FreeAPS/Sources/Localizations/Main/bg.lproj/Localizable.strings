@@ -1596,3 +1596,23 @@
 
 /* Watch, no answer from the phone */
 "Look at the phone before you try again." = "Виж телефона, преди да опиташ пак.";
+
+/* Bolus, one line above the amount: insulin on board and what the algorithm asks for */
+"On board" = "На борда";
+"Algo wants" = "Алгото иска";
+
+/* Bolus, the calculated amount in two ways */
+"By the prediction" = "По прогнозата";
+"Without it" = "Без нея";
+
+/* Home, card Today: Loops 238 of 245 measurements */
+"measurements" = "измервания";
+"average interval" = "среден интервал";
+
+/* Statistics */
+"Measurements" = "Измервания";
+"Meas. / 24 h" = "Изм. / 24 ч";
+"Mean" = "Средна";
+"Takes" = "Трае";
+"Success rate" = "Успех";
+"sec" = "сек";

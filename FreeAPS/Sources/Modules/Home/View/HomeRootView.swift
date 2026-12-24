@@ -281,14 +281,22 @@ extension Home {
                 HomeFormat.text(eventual.asMmolL, HomeFormat.one) : "\(eventual)"
         }
 
-        /// One line under the tiles: the running bolus, a pump which does not work, or basal and expected glucose.
-        @ViewBuilder private var statusRow: some View {
+        /// Under the tiles: basal, ISF, expected glucose and the profile are always there.
+        /// Above them the running bolus or a pump which does not work.
+        private var statusRow: some View {
+            VStack(spacing: 10) {
+                if state.bolusProgress != nil, state.bolusAmount != nil {
+                    bolusCard
+                } else if needsConnection || state.pumpSuspended {
+                    problemRow
+                }
+                infoRow
+            }
+        }
+
+        @ViewBuilder private var bolusCard: some View {
             if let progress = state.bolusProgress, let amount = state.bolusAmount {
                 HomeBolusCard(progress: progress, amount: amount) { state.cancelBolus() }
-            } else if needsConnection || state.pumpSuspended {
-                problemRow
-            } else {
-                infoRow
             }
         }
 
@@ -303,7 +311,6 @@ extension Home {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 6)
-                eventual
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 50)
@@ -353,13 +360,6 @@ extension Home {
                 displayAutoHistory.toggle()
             } else {
                 displayDynamicHistory.toggle()
-            }
-        }
-
-        private var eventual: some View {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("Expected").font(.system(size: 13.5, weight: .medium)).foregroundStyle(theme.secondary)
-                Text(eventualText).font(.system(size: 17.5, weight: .bold)).foregroundStyle(theme.label)
             }
         }
 
@@ -482,9 +482,10 @@ extension Home {
 
         private func chartCard(_ geo: GeometryProxy) -> some View {
             VStack(spacing: 10) {
-                GlassSegments(
+                GlassSegmentsFirst(
                     items: [2, 4, 6, 12, 24].map { ($0, "\($0) " + NSLocalizedString("h", comment: "abbreviation for hours")) },
                     selection: state.hours,
+                    wait: 0.05,
                     select: { state.hours = $0 }
                 )
                 .contextMenu {
@@ -509,6 +510,7 @@ extension Home {
                 low: state.data.lowGlucose,
                 high: state.data.highGlucose,
                 loops: state.loopStatistics.0,
+                loopReadings: state.loopStatistics.1,
                 loopPercent: state.loopStatistics.2,
                 interval: state.loopStatistics.3
             )
@@ -544,51 +546,82 @@ extension Home {
         }
 
         /// The small header, when the large one is scrolled away. A running bolus can always be stopped.
-        @ViewBuilder private func pinnedHeader(_ zone: Int) -> some View {
+        /// The header is always there and only becomes visible: to build it in the middle of a scroll costs frames.
+        private func pinnedHeader(_ zone: Int) -> some View {
             let bolusIsPinned = zone > 1 && state.bolusProgress != nil && state.bolusAmount != nil
             let glucoseIsPinned = zone > 0 && !state.skipGlucoseChart
+            let isPinned = bolusIsPinned || glucoseIsPinned
 
-            if bolusIsPinned || glucoseIsPinned {
-                VStack(spacing: 8) {
-                    if glucoseIsPinned { smallHeader }
-                    if bolusIsPinned { statusRow }
+            return ZStack(alignment: .top) {
+                if !state.skipGlucoseChart || bolusIsPinned {
+                    pinnedCards(showsBolus: bolusIsPinned)
+                        .opacity(isPinned ? 1 : 0)
+                        .allowsHitTesting(isPinned)
+                        .accessibilityHidden(!isPinned)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
-                .frame(maxWidth: .infinity)
-                .background {
-                    LinearGradient(
-                        stops: [
-                            .init(color: theme.page, location: 0),
-                            .init(color: theme.page.opacity(0.92), location: 0.75),
-                            .init(color: theme.page.opacity(0), location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .ignoresSafeArea(edges: .top)
-                }
-                .transition(.opacity)
-            } else if scrollZone.isScrolled {
-                // Under the clock and the battery, so the cards don't run through them
+                if !isPinned, scrollZone.isScrolled { topShade }
+            }
+        }
+
+        private func pinnedCards(showsBolus: Bool) -> some View {
+            VStack(spacing: 8) {
+                if !state.skipGlucoseChart { smallHeader }
+                if showsBolus { bolusCard }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 2)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .background {
                 LinearGradient(
                     stops: [
                         .init(color: theme.page, location: 0),
-                        .init(color: theme.page.opacity(0.94), location: 0.8),
+                        .init(color: theme.page.opacity(0.92), location: 0.75),
                         .init(color: theme.page.opacity(0), location: 1)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
                 .ignoresSafeArea(edges: .top)
-                .frame(height: 8)
-                .allowsHitTesting(false)
-                .transition(.opacity)
             }
         }
 
+        /// Under the clock and the battery, so the cards don't run through them
+        private var topShade: some View {
+            LinearGradient(
+                stops: [
+                    .init(color: theme.page, location: 0),
+                    .init(color: theme.page.opacity(0.94), location: 0.8),
+                    .init(color: theme.page.opacity(0), location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .top)
+            .frame(height: 8)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
+
         private var smallHeader: some View {
+            VStack(spacing: 0) {
+                smallHeaderRow
+                HomeMiniChart(
+                    points: state.data.glucose.compactMap { reading in
+                        reading.glucose.map { HomeMiniChart.Point(date: reading.dateString, glucose: $0) }
+                    },
+                    low: state.data.lowGlucose,
+                    high: state.data.highGlucose
+                )
+                .equatable()
+                .frame(height: 34)
+                .padding(.bottom, 10)
+            }
+            .padding(.horizontal, 18)
+            .glassCard(25, tint: theme.dark ? nil : .white, strength: 0.7)
+        }
+
+        private var smallHeaderRow: some View {
             ZStack {
                 HStack {
                     loopGestures(loopStatus.frame(minHeight: 50).contentShape(Rectangle()))
@@ -612,8 +645,6 @@ extension Home {
                 )
             }
             .lineLimit(1)
-            .padding(.horizontal, 18)
-            .glassCard(25, tint: theme.dark ? nil : .white, strength: 0.7)
         }
 
         private var iobAndCob: String {
