@@ -77,9 +77,9 @@ extension OverrideProfilesConfig {
                 }
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.immediately)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !isTyping { buttons }
-                }
+
+                // Below the list, not over it: every row has to be reachable
+                if !isTyping { buttons }
             }
             .background { GlassPage(kind: .profile) }
             .watchKeyboard($isTyping)

@@ -83,9 +83,9 @@ extension AddTempTarget {
                     optionsCard.glassListRow(bottom: 14)
                 }
                 .glassList()
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !isTyping { buttons }
-                }
+
+                // Below the list, not over it: every row has to be reachable
+                if !isTyping { buttons }
             }
             .background { GlassPage(kind: .target) }
             .watchKeyboard($isTyping)
