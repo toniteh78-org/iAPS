@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		7C3D91A2B4E65F8091A2D515 /* BolusGlassView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */; };
 		7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */; };
+		7C3D91A2B4E65F8091A2D51A /* GlassForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */; };
 		7C3D91A2B4E65F8091A2D513 /* HomeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */; };
 		7C3D91A2B4E65F8091A2D512 /* HomeHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */; };
 		7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D501 /* Glass.swift */; };
@@ -116,6 +117,7 @@
 		19DC678129CA676A00FD9EC4 /* OverrideProfilesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19DC678029CA676A00FD9EC4 /* OverrideProfilesProvider.swift */; };
 		19DC678329CA677D00FD9EC4 /* OverrideProfilesStateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19DC678229CA677D00FD9EC4 /* OverrideProfilesStateModel.swift */; };
 		19DC678529CA67A400FD9EC4 /* OverrideProfilesRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19DC678429CA67A400FD9EC4 /* OverrideProfilesRootView.swift */; };
+		7C3D91A2B4E65F8091A2D51B /* ProfileEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50B /* ProfileEditorView.swift */; };
 		19E1F7E829D082D0005C8D20 /* IconConfigDataFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E1F7E729D082D0005C8D20 /* IconConfigDataFlow.swift */; };
 		19E1F7EA29D082ED005C8D20 /* IconConfigProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E1F7E929D082ED005C8D20 /* IconConfigProvider.swift */; };
 		19E1F7EC29D082FE005C8D20 /* IconConfigStateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E1F7EB29D082FE005C8D20 /* IconConfigStateModel.swift */; };
@@ -646,6 +648,7 @@
 /* Begin PBXFileReference section */
 		7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BolusGlassView.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassControls.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassForms.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCards.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeHeader.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D501 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
@@ -835,6 +838,7 @@
 		19DC678029CA676A00FD9EC4 /* OverrideProfilesProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverrideProfilesProvider.swift; sourceTree = "<group>"; };
 		19DC678229CA677D00FD9EC4 /* OverrideProfilesStateModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverrideProfilesStateModel.swift; sourceTree = "<group>"; };
 		19DC678429CA67A400FD9EC4 /* OverrideProfilesRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverrideProfilesRootView.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D50B /* ProfileEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileEditorView.swift; sourceTree = "<group>"; };
 		19E1F7E729D082D0005C8D20 /* IconConfigDataFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconConfigDataFlow.swift; sourceTree = "<group>"; };
 		19E1F7E929D082ED005C8D20 /* IconConfigProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconConfigProvider.swift; sourceTree = "<group>"; };
 		19E1F7EB29D082FE005C8D20 /* IconConfigStateModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconConfigStateModel.swift; sourceTree = "<group>"; };
@@ -1643,6 +1647,7 @@
 			isa = PBXGroup;
 			children = (
 				19DC678429CA67A400FD9EC4 /* OverrideProfilesRootView.swift */,
+				7C3D91A2B4E65F8091A2D50B /* ProfileEditorView.swift */,
 			);
 			path = View;
 			sourceTree = "<group>";
@@ -2153,6 +2158,7 @@
 				3811DE5925C9D4D500A708ED /* ViewModifiers.swift */,
 				7C3D91A2B4E65F8091A2D501 /* Glass.swift */,
 				7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */,
+				7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -3591,6 +3597,7 @@
 				F252846D2F01C81F0084D094 /* FoodImageStorageManager.swift in Sources */,
 				3811DF0225CA9FEA00A708ED /* Credentials.swift in Sources */,
 				19DC678529CA67A400FD9EC4 /* OverrideProfilesRootView.swift in Sources */,
+				7C3D91A2B4E65F8091A2D51B /* ProfileEditorView.swift in Sources */,
 				389A572026079BAA00BC102F /* Interpolation.swift in Sources */,
 				19A910382A24EF3200C8951B /* ChartsView.swift in Sources */,
 				38B4F3C625E5017E00E76A18 /* NotificationCenter.swift in Sources */,
@@ -3654,6 +3661,7 @@
 				3811DE6125C9D4D500A708ED /* ViewModifiers.swift in Sources */,
 				7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */,
 				7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */,
+				7C3D91A2B4E65F8091A2D51A /* GlassForms.swift in Sources */,
 				3811DEAC25C9D88300A708ED /* NightscoutManager.swift in Sources */,
 				19A910302A24BF6300C8951B /* StatsView.swift in Sources */,
 				BD7DA9A92AE06E9200601B20 /* BolusCalculatorStateModel.swift in Sources */,

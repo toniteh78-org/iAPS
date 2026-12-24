@@ -12,6 +12,9 @@ extension Settings {
         @State private var deletionAlert = false
         @State private var simulateCrashAlert = false
 
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.appPalette) private var palette
+
         @FetchRequest(
             entity: VNr.entity(),
             sortDescriptors: [NSSortDescriptor(key: "date", ascending: false)], predicate: NSPredicate(
@@ -31,266 +34,445 @@ extension Settings {
             _state = StateObject(wrappedValue: StateModel(resolver: resolver))
         }
 
+        private var theme: AppTheme { AppTheme(palette, colorScheme) }
+
         var body: some View {
-            Form {
-                Section {
-                    Toggle("Closed loop", isOn: $state.closedLoop)
-                }
-                header: {
-                    VStack(alignment: .leading) {
-                        // Same date the expiry alert counts down to: the profile's for Xcode installs,
-                        // build date + 90 days for TestFlight (whose profile outlives the build by months).
-                        if Bundle.main.profileExpirationDate != nil {
-                            Text(
-                                "iAPS v\(state.versionNumber) (\(state.buildNumber))\nBranch: \(state.branch) \(state.copyrightNotice)" +
-                                    "\nBuild Expires: " + BuildExpirationManager.shared.expirationDateText
-                            ).textCase(nil)
-                        } else {
-                            Text(
-                                "iAPS v\(state.versionNumber) (\(state.buildNumber))\nBranch: \(state.branch) \(state.copyrightNotice)"
-                            )
-                        }
+            ScrollView {
+                VStack(spacing: 11) {
+                    loopCard
+                    newerRelease
 
-                        if let latest = fetchedVersionNumber.first,
-                           let nr = Version(main: latest.nr ?? "", dev: latest.dev ?? "")
-                           .offered(for: state.versionNumber, branch: Version.runningBranchName)
-                        {
-                            Text(NSLocalizedString("Newer release available at GitHub: ", comment: "") + nr)
-                                .foregroundStyle(.orange).bold()
-                                .multilineTextAlignment(.leading)
-                        }
+                    if AppSettings.shared.hideSettingsToggle {
+                        Text("To enable settings, go to the App Config section in iOS Settings App")
+                            .font(.system(size: 16))
+                            .foregroundStyle(theme.label)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(15)
+                            .glassCard(22)
+                    } else {
+                        reportCard
+                        devices
+                        therapy
+                        services
+                        algorithm
+                        extras
+                        hypo
+                        developer
                     }
+
+                    version
                 }
-
-                if AppSettings.shared.hideSettingsToggle {
-                    Text(
-                        "To enable settings, go to the App Config section in iOS Settings App"
-                    )
-                } else {
-                    Section {
-                        Text("Pump").navigationLink(to: .pumpConfig, from: self)
-                        Text("CGM").navigationLink(to: .cgm, from: self)
-                        Text("Watch").navigationLink(to: .watch, from: self)
-                    } header: { Text("Devices") }
-
-                    Section {
-                        Text("Nightscout").navigationLink(to: .nighscoutConfig, from: self)
-                        if HKHealthStore.isHealthDataAvailable() {
-                            Text("Apple Health").navigationLink(to: .healthkit, from: self)
-                        }
-                        Text("Notifications").navigationLink(to: .notificationsConfig, from: self)
-                    } header: { Text("Services") }
-
-                    Section {
-                        Text("Pump Settings").navigationLink(to: .pumpSettingsEditor, from: self)
-                        Text("Basal Profile").navigationLink(to: .basalProfileEditor(saveNewConcentration: false), from: self)
-                        Text("Insulin Sensitivities").navigationLink(to: .isfEditor, from: self)
-                        Text("Carb Ratios").navigationLink(to: .crEditor, from: self)
-                        Text("Target Glucose").navigationLink(to: .targetsEditor, from: self)
-                    } header: { Text("Configuration") }
-
-                    Section {
-                        Text("OpenAPS").navigationLink(to: .preferencesEditor, from: self)
-                        Text("Autotune").navigationLink(to: .autotuneConfig, from: self)
-                    } header: { Text("OpenAPS") }
-
-                    Section {
-                        Text("App Icons").navigationLink(to: .iconConfig, from: self)
-                        NavigationLink(destination: RptRootView(resolver: resolver)) { Text("Report") }
-                        Text("Auto ISF").navigationLink(to: .autoISF, from: self)
-                        Text("Bolus Calculator").navigationLink(to: .bolusCalculatorConfig, from: self)
-                        Text("Calendar").navigationLink(to: .calendar, from: self)
-                        Text("Contact Image").navigationLink(to: .contactTrick, from: self)
-                        Text("Dynamic ISF").navigationLink(to: .dynamicISF, from: self)
-                        Text("Fat And Protein Conversion").navigationLink(to: .fpuConfig, from: self)
-                        Text("Sharing").navigationLink(to: .sharing, from: self)
-                        Text("UI/UX").navigationLink(to: .uiConfig, from: self)
-                    } header: { Text("Extra Features") }
-
-                    Section {
-                        HStack {
-                            Picker("Treatment", selection: $state.profileID) {
-                                Text("Default  📉").tag("Hypo Treatment")
-                                ForEach(fetchedProfiles) { item in
-                                    Text(item.name ?? "").tag(item.id?.string ?? "")
-                                }
-                                Text("None").tag("None")
-                            }
-                        }
-                    } header: { Text("Hypo Treatment") }
-
-                    Section {
-                        Toggle("Debug options", isOn: $state.debugOptions)
-                        if state.debugOptions {
-                            Group {
-                                HStack {
-                                    Text("NS Upload Profile and Settings")
-                                    Button("Upload") { state.uploadProfileAndSettings(true) }
-                                        .frame(maxWidth: .infinity, alignment: .trailing)
-                                        .buttonStyle(.borderedProminent)
-                                }
-
-                                HStack {
-                                    Text("Upload Previous Day's Log")
-                                    Button("Upload") { state.uploadPreviousDayLog() }
-                                        .frame(maxWidth: .infinity, alignment: .trailing)
-                                        .buttonStyle(.borderedProminent)
-                                }
-
-                                HStack {
-                                    Toggle("Allow diluted insulin concentration settings", isOn: $state.allowDilution)
-                                }
-
-                                HStack {
-                                    Toggle("Max Override 400%", isOn: $state.extended_overrides)
-                                }
-
-                                HStack {
-                                    Text("Simulate a crash")
-                                    Button("Crash") { simulateCrashAlert = true }
-                                        .frame(maxWidth: .infinity, alignment: .trailing)
-                                        .buttonStyle(.borderedProminent)
-                                        .tint(.red)
-                                }
-                                .alert("Simulate a crash?", isPresented: $simulateCrashAlert) {
-                                    Button("Crash", role: .destructive) { CrashReportService.simulateCrash() }
-                                    Button("Cancel", role: .cancel) {}
-                                } message: {
-                                    Text(
-                                        "iAPS will stop immediately and must be reopened. If \"Send crash reports\" is on in Sharing, the report is sent at the next start."
-                                    )
-                                }
-                            }
-                            Group {
-                                Text("Preferences")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.preferences), from: self)
-                                Text("Pump Settings")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.settings), from: self)
-                                Text("Autosense")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.autosense), from: self)
-                                Text("Pump History")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Monitor.pumpHistory), from: self)
-                                Text("Temp Basals")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Monitor.tempBasal), from: self)
-                                Text("Basal profile")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.basalProfile), from: self)
-                                Text("Targets ranges")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.bgTargets), from: self)
-                                Text("Temp targets")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.tempTargets), from: self)
-                                Text("Meal")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Monitor.meal), from: self)
-                            }
-
-                            Group {
-                                Text("Pump profile")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.pumpProfile), from: self)
-                                Text("Profile")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.profile), from: self)
-                                Text("Carbs")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Monitor.carbHistory), from: self)
-                                Text("Enacted")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Enact.enacted), from: self)
-                                Text("Announcements")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.FreeAPS.announcements), from: self)
-                                Text("Enacted announcements")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.FreeAPS.announcementsEnacted), from: self)
-                                Text("Overrides Not Uploaded")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Nightscout.notUploadedOverrides), from: self)
-                                Text("Autotune")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Settings.autotune), from: self)
-                                Text("Glucose")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Monitor.glucose), from: self)
-                            }
-
-                            Group {
-                                Text("Dynamic Variables")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Monitor.dynamicVariables), from: self)
-                            }
-
-                            Group {
-                                Text("Target presets")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.FreeAPS.tempTargetsPresets), from: self)
-                                Text("Calibrations")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.FreeAPS.calibrations), from: self)
-                                Text("Middleware")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Middleware.determineBasal), from: self)
-                                Text("Statistics")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.Monitor.statistics), from: self)
-                                Text("Edit settings json")
-                                    .navigationLink(to: .configEditor(file: OpenAPS.FreeAPS.settings), from: self)
-                            }
-
-                            HStack {
-                                Toggle("Neglect Carbs in oref0", isOn: $state.noCarbs)
-                            }
-
-                            Group {
-                                HStack {
-                                    Text("Delete All NS Overrides")
-                                    Button("Delete") { state.deleteOverrides() }
-                                        .frame(maxWidth: .infinity, alignment: .trailing)
-                                        .buttonStyle(.borderedProminent)
-                                        .tint(.red)
-                                }
-                            }
-
-                            Group {
-                                NavigationLink("Delete CoreData database records", destination: clearView)
-                            }
-
-                            Group {
-                                // Re-arm the first-launch onboarding so it replays on the next app
-                                // start (the version check compares the version STRING, so re-signing
-                                // the same build won't re-trigger it on its own).
-                                HStack {
-                                    Text("Replay onboarding (new install)")
-                                    Button("Reset") {
-                                        let d = UserDefaults.standard
-                                        d.removeObject(forKey: IAPSconfig.version)
-                                        d.set(false, forKey: IAPSconfig.hasSeenWelcome)
-                                        d.set(false, forKey: IAPSconfig.hasSeenSharingSetup)
-                                        d.set(false, forKey: IAPSconfig.showUpgradeNotice)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
-                                    .buttonStyle(.borderedProminent)
-                                }
-                                HStack {
-                                    Text("Replay onboarding (as upgrade)")
-                                    Button("Reset") {
-                                        // Stale version → isNewVersion() fires the upgrade branch on
-                                        // next launch (UpgradeNotice; New/Existing skipped). Then the
-                                        // Sharing step replays.
-                                        let d = UserDefaults.standard
-                                        d.set("reset", forKey: IAPSconfig.version)
-                                        d.set(false, forKey: IAPSconfig.hasSeenSharingSetup)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
-                                    .buttonStyle(.borderedProminent)
-                                }
-                            }
-                        }
-                    } header: { Text("Developer") }
-
-                    Section {
-                        Text("Share logs")
-                            .onTapGesture {
-                                showShareSheet = true
-                            }
-                    }
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 24)
             }
+            .scrollIndicators(.hidden)
+            .background { GlassPage(kind: .home) }
             .sheet(isPresented: $showShareSheet) {
                 ShareSheet(activityItems: state.logItems())
-            }
-            .alert(isPresented: $deletionAlert) {
-                alert(entity: entity)
             }
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .navigationTitle("Settings")
             .navigationBarItems(trailing: Button("Close", action: state.hideSettingsModal))
             .navigationBarTitleDisplayMode(.inline)
             .onDisappear(perform: { state.uploadProfileAndSettings(false) })
+        }
+
+        // MARK: - Cards on top
+
+        private var loopCard: some View {
+            HStack(spacing: 13) {
+                Image(systemName: "circle")
+                    .font(.system(size: 24, weight: .heavy))
+                    .foregroundStyle(state.closedLoop ? theme.inRangeText : theme.secondary)
+                    .frame(width: 31)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Closed loop").font(.system(size: 18, weight: .bold)).foregroundStyle(theme.label)
+                    Text(versionAndExpiry)
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 6)
+                Toggle("Closed loop", isOn: $state.closedLoop).labelsHidden().tint(theme.inRange)
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 12)
+            .glassCard(26, tint: state.closedLoop ? theme.inRange : .gray, strength: state.closedLoop ? 0.36 : 0.2)
+        }
+
+        private var versionAndExpiry: String {
+            let version = "iAPS " + state.versionNumber
+            // Same date the expiry alert counts down to: the profile's for Xcode installs,
+            // build date + 90 days for TestFlight (whose profile outlives the build by months).
+            guard Bundle.main.profileExpirationDate != nil, let date = BuildExpirationManager.shared.expirationDate else {
+                return version
+            }
+            return version + " · " + NSLocalizedString("the build is valid until", comment: "Before a date") + " " +
+                date.formatted(.dateTime.day().month().year())
+        }
+
+        @ViewBuilder private var newerRelease: some View {
+            if let latest = fetchedVersionNumber.first,
+               let nr = Version(main: latest.nr ?? "", dev: latest.dev ?? "")
+               .offered(for: state.versionNumber, branch: Version.runningBranchName)
+            {
+                Text(NSLocalizedString("Newer release available at GitHub: ", comment: "") + nr)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.highText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .glassCard(20, tint: theme.high, strength: 0.25)
+            }
+        }
+
+        private var reportCard: some View {
+            NavigationLink(destination: RptRootView(resolver: resolver)) {
+                HStack(spacing: 13) {
+                    Image(systemName: "chart.bar.fill")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(theme.insulinText)
+                        .frame(width: 31)
+                        .accessibilityHidden(true)
+                    Text("Report").font(.system(size: 18, weight: .bold)).foregroundStyle(theme.label)
+                    Spacer(minLength: 6)
+                    Text("days, charts, PDF").font(.system(size: 14.5)).foregroundStyle(theme.secondary)
+                    chevron
+                }
+                .padding(.horizontal, 15)
+                .frame(minHeight: 60)
+                .glassCard(26, tint: theme.insulin, strength: 0.25)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+
+        private var chevron: some View {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.secondary.opacity(0.7))
+                .accessibilityHidden(true)
+        }
+
+        // MARK: - Groups
+
+        private var devices: some View {
+            group("Devices") {
+                link("Pump", .pumpConfig, "cross.case.fill", theme.insulin, value: state.pumpName)
+                line
+                link("Sensor", .cgm, "sensor.tag.radiowaves.forward.fill", theme.inRange, value: "CGM")
+                line
+                link("Watch", .watch, "applewatch", theme.label)
+            }
+        }
+
+        private var therapy: some View {
+            group("Therapy") {
+                link("Pump Settings", .pumpSettingsEditor, "slider.horizontal.3", theme.insulin)
+                line
+                link("Basal Profile", .basalProfileEditor(saveNewConcentration: false), "stairs", theme.insulin)
+                line
+                link("Insulin Sensitivities", .isfEditor, "drop.fill", theme.profile)
+                line
+                link("Carb Ratios", .crEditor, text: "1:X", theme.high)
+                line
+                link("Target Glucose", .targetsEditor, "chart.line.flattrend.xyaxis", theme.inRange)
+            }
+        }
+
+        private var services: some View {
+            group("Connections") {
+                link("Nightscout", .nighscoutConfig, "moon.fill", theme.ratio)
+                line
+                if HKHealthStore.isHealthDataAvailable() {
+                    link("Apple Health", .healthkit, "heart.fill", .pink)
+                    line
+                }
+                link("Notifications", .notificationsConfig, "bell.fill", theme.low)
+            }
+        }
+
+        private var algorithm: some View {
+            group("Algorithm") {
+                link("OpenAPS", .preferencesEditor, "cpu", theme.settings)
+                line
+                link("Auto ISF", .autoISF, text: "Auto", theme.profile)
+                line
+                link("Dynamic ISF", .dynamicISF, text: "Dyn", theme.ratio)
+                line
+                link("Autotune", .autotuneConfig, "wand.and.stars", theme.inRange)
+            }
+        }
+
+        private var extras: some View {
+            group("Additional") {
+                Group {
+                    link("Bolus Calculator", .bolusCalculatorConfig, "plus.forwardslash.minus", theme.insulin)
+                    line
+                    link("Fat And Protein Conversion", .fpuConfig, text: "FPU", theme.high)
+                    line
+                    link("Calendar", .calendar, "calendar", theme.low)
+                    line
+                    link("Contact Image", .contactTrick, "person.crop.rectangle", theme.profile)
+                    line
+                }
+                Group {
+                    link("UI/UX", .uiConfig, "square.grid.2x2.fill", theme.insulin)
+                    line
+                    link("App Icons", .iconConfig, "app.fill", theme.ratio)
+                    line
+                    link("Sharing", .sharing, "square.and.arrow.up", theme.settings)
+                }
+            }
+        }
+
+        private var hypo: some View {
+            group("Hypo Treatment") {
+                Menu {
+                    Picker("Profile when low", selection: $state.profileID) {
+                        Text("Default  📉").tag("Hypo Treatment")
+                        ForEach(fetchedProfiles) { item in
+                            Text(item.name ?? "").tag(item.id?.string ?? "")
+                        }
+                        Text("None").tag("None")
+                    }
+                } label: {
+                    row("Profile when low", SettingsIcon(image: "chart.line.downtrend.xyaxis", color: theme.low), value: hypoName)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+
+        private var hypoName: String {
+            switch state.profileID {
+            case "Hypo Treatment": return NSLocalizedString("Standard", comment: "The usual hypo treatment profile")
+            case "None": return NSLocalizedString("None", comment: "")
+            default: return fetchedProfiles.first(where: { $0.id == state.profileID })?.name ?? ""
+            }
+        }
+
+        private var developer: some View {
+            group("Developer") {
+                HStack(spacing: 12) {
+                    SettingsIcon(image: "chevron.left.forwardslash.chevron.right", color: theme.settings)
+                    Toggle("Debug options", isOn: $state.debugOptions)
+                        .font(.system(size: 16.5, weight: .medium))
+                        .foregroundStyle(theme.label)
+                        .tint(theme.inRange)
+                }
+                .frame(minHeight: 50)
+                line
+                Button { showShareSheet = true } label: {
+                    row("Share logs", SettingsIcon(image: "doc.text", color: theme.settings), value: nil)
+                }
+                .buttonStyle(.plain)
+                if state.debugOptions {
+                    line
+                    debugActions
+                    debugFiles
+                }
+            }
+        }
+
+        private var version: some View {
+            Text(verbatim: "iAPS v\(state.versionNumber) (\(state.buildNumber))\nBranch: \(state.branch) \(state.copyrightNotice)")
+                .font(.system(size: 12))
+                .foregroundStyle(theme.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+        }
+
+        // MARK: - Debug options
+
+        @ViewBuilder private var debugActions: some View {
+            Group {
+                action("NS Upload Profile and Settings", "Upload") { state.uploadProfileAndSettings(true) }
+                GlassLine()
+                action("Upload Previous Day's Log", "Upload") { state.uploadPreviousDayLog() }
+                GlassLine()
+                GlassToggleRow(title: "Allow diluted insulin concentration settings", isOn: $state.allowDilution)
+                GlassLine()
+                GlassToggleRow(title: "Max Override 400%", isOn: $state.extended_overrides)
+                GlassLine()
+            }
+            Group {
+                GlassToggleRow(title: "Neglect Carbs in oref0", isOn: $state.noCarbs)
+                GlassLine()
+                action("Simulate a crash", "Crash", color: theme.low) { simulateCrashAlert = true }
+                    .alert("Simulate a crash?", isPresented: $simulateCrashAlert) {
+                        Button("Crash", role: .destructive) { CrashReportService.simulateCrash() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text(
+                            "iAPS will stop immediately and must be reopened. If \"Send crash reports\" is on in Sharing, the report is sent at the next start."
+                        )
+                    }
+                GlassLine()
+                action("Delete All NS Overrides", "Delete", color: theme.low) { state.deleteOverrides() }
+                GlassLine()
+                NavigationLink(destination: clearView) { GlassLinkLabel(title: "Delete CoreData database records") }
+                    .buttonStyle(.plain)
+                GlassLine()
+            }
+            Group {
+                // Re-arm the first-launch onboarding so it replays on the next app
+                // start (the version check compares the version STRING, so re-signing
+                // the same build won't re-trigger it on its own).
+                action("Replay onboarding (new install)", "Reset") {
+                    let d = UserDefaults.standard
+                    d.removeObject(forKey: IAPSconfig.version)
+                    d.set(false, forKey: IAPSconfig.hasSeenWelcome)
+                    d.set(false, forKey: IAPSconfig.hasSeenSharingSetup)
+                    d.set(false, forKey: IAPSconfig.showUpgradeNotice)
+                }
+                GlassLine()
+                action("Replay onboarding (as upgrade)", "Reset") {
+                    // Stale version → isNewVersion() fires the upgrade branch on
+                    // next launch (UpgradeNotice; New/Existing skipped). Then the
+                    // Sharing step replays.
+                    let d = UserDefaults.standard
+                    d.set("reset", forKey: IAPSconfig.version)
+                    d.set(false, forKey: IAPSconfig.hasSeenSharingSetup)
+                }
+            }
+        }
+
+        private var debugFiles: some View {
+            ForEach(Self.files, id: \.file) { item in
+                GlassLine()
+                GlassLinkLabel(title: LocalizedStringKey(item.title))
+                    .navigationLink(to: .configEditor(file: item.file), from: self)
+                    .buttonStyle(.plain)
+            }
+        }
+
+        private static let files: [(title: String, file: String)] = [
+            ("Preferences", OpenAPS.Settings.preferences),
+            ("Pump Settings", OpenAPS.Settings.settings),
+            ("Autosense", OpenAPS.Settings.autosense),
+            ("Pump History", OpenAPS.Monitor.pumpHistory),
+            ("Temp Basals", OpenAPS.Monitor.tempBasal),
+            ("Basal profile", OpenAPS.Settings.basalProfile),
+            ("Targets ranges", OpenAPS.Settings.bgTargets),
+            ("Temp targets", OpenAPS.Settings.tempTargets),
+            ("Meal", OpenAPS.Monitor.meal),
+            ("Pump profile", OpenAPS.Settings.pumpProfile),
+            ("Profile", OpenAPS.Settings.profile),
+            ("Carbs", OpenAPS.Monitor.carbHistory),
+            ("Enacted", OpenAPS.Enact.enacted),
+            ("Announcements", OpenAPS.FreeAPS.announcements),
+            ("Enacted announcements", OpenAPS.FreeAPS.announcementsEnacted),
+            ("Overrides Not Uploaded", OpenAPS.Nightscout.notUploadedOverrides),
+            ("Autotune", OpenAPS.Settings.autotune),
+            ("Glucose", OpenAPS.Monitor.glucose),
+            ("Dynamic Variables", OpenAPS.Monitor.dynamicVariables),
+            ("Target presets", OpenAPS.FreeAPS.tempTargetsPresets),
+            ("Calibrations", OpenAPS.FreeAPS.calibrations),
+            ("Middleware", OpenAPS.Middleware.determineBasal),
+            ("Statistics", OpenAPS.Monitor.statistics),
+            ("Edit settings json", OpenAPS.FreeAPS.settings)
+        ]
+
+        // MARK: - Parts of the rows
+
+        private func group<Content: View>(
+            _ title: LocalizedStringKey,
+            @ViewBuilder _ content: () -> Content
+        ) -> some View {
+            let rows = content()
+            return VStack(spacing: 7) {
+                GlassCaption(title: title)
+                GlassGroup { rows }
+            }
+        }
+
+        private var line: some View { GlassLine(leading: 43) }
+
+        private func row(_ title: LocalizedStringKey, _ icon: SettingsIcon, value: String?) -> some View {
+            HStack(spacing: 12) {
+                icon
+                Text(title)
+                    .font(.system(size: 16.5, weight: .medium))
+                    .foregroundStyle(theme.label)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 6)
+                if let value, !value.isEmpty {
+                    Text(value).font(.system(size: 15)).foregroundStyle(theme.secondary).lineLimit(1)
+                }
+                chevron
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
+        }
+
+        private func link(
+            _ title: LocalizedStringKey,
+            _ screen: Screen,
+            _ image: String,
+            _ color: Color,
+            value: String? = nil
+        ) -> some View {
+            row(title, SettingsIcon(image: image, color: color), value: value)
+                .navigationLink(to: screen, from: self)
+                .buttonStyle(.plain)
+        }
+
+        private func link(_ title: LocalizedStringKey, _ screen: Screen, text: String, _ color: Color) -> some View {
+            row(title, SettingsIcon(text: text, color: color), value: nil)
+                .navigationLink(to: screen, from: self)
+                .buttonStyle(.plain)
+        }
+
+        private func action(
+            _ title: LocalizedStringKey,
+            _ button: LocalizedStringKey,
+            color: Color? = nil,
+            _ perform: @escaping () -> Void
+        ) -> some View {
+            HStack(spacing: 10) {
+                Text(title)
+                    .font(.system(size: 16.5, weight: .medium))
+                    .foregroundStyle(theme.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                Button(action: perform) {
+                    Text(button)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 34)
+                        .glassCapsule(tint: color ?? theme.insulin, strength: 0.9)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 50)
+        }
+
+        /// The sign in front of a row: a symbol or a few letters. Each thing has its own.
+        private struct SettingsIcon: View {
+            var image: String?
+            var text: String?
+            let color: Color
+
+            var body: some View {
+                if let text {
+                    Text(verbatim: text)
+                        .font(.system(size: 12, weight: .bold))
+                        .minimumScaleFactor(0.7)
+                        .lineLimit(1)
+                        .foregroundStyle(color)
+                        .frame(width: 31, height: 31)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(color.opacity(0.17)))
+                        .accessibilityHidden(true)
+                } else {
+                    GlassIcon(systemImage: image ?? "gearshape", color: color)
+                }
+            }
         }
 
         private func clearEntity(entity: String) {
@@ -338,6 +520,9 @@ extension Settings {
                         }
                     }
                 } header: { Text("Delete CoreData database records") }
+            }
+            .alert(isPresented: $deletionAlert) {
+                alert(entity: entity)
             }
         }
     }

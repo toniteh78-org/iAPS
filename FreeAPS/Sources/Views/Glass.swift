@@ -80,6 +80,7 @@ struct GlassPage: View {
         case bolus
         case warning
         case profile
+        case target
 
         var lights: (Color, Color) {
             switch self {
@@ -88,6 +89,7 @@ struct GlassPage: View {
             case .bolus: return (Color(90, 170, 255), Color(120, 150, 255))
             case .warning: return (Color(255, 130, 120), Color(120, 150, 255))
             case .profile: return (Color(200, 140, 255), Color(120, 150, 255))
+            case .target: return (Color(110, 225, 150), Color(130, 190, 255))
             }
         }
     }

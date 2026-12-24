@@ -6,6 +6,7 @@ extension Settings {
         @Injected() private var broadcaster: Broadcaster!
         @Injected() private var fileManager: FileManager!
         @Injected() private var nightscoutManager: NightscoutManager!
+        @Injected() private var apsManager: APSManager!
 
         @Published var closedLoop = false
         @Published var debugOptions = false
@@ -20,6 +21,9 @@ extension Settings {
             .compactMap(\.name).map {
                 Cleared(entity: $0, deleted: false)
             }
+
+        /// The name of the connected pump, empty without one
+        @Published var pumpName = ""
 
         private(set) var buildNumber = ""
         private(set) var versionNumber = ""
@@ -45,6 +49,11 @@ extension Settings {
             copyrightNotice = Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? ""
 
             subscribeSetting(\.animatedBackground, on: $animatedBackground) { animatedBackground = $0 }
+
+            apsManager.pumpName
+                .receive(on: DispatchQueue.main)
+                .weakAssign(to: \.pumpName, on: self)
+                .store(in: &lifetime)
         }
 
         func logItems() -> [URL] {

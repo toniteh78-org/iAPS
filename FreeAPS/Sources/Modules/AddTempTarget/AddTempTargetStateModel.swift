@@ -15,6 +15,8 @@ extension AddTempTarget {
         @Published var date = Date()
         @Published var newPresetName = ""
         @Published var presets: [TempTarget] = []
+        /// The target which is in force now, to show and to stop it
+        @Published var active: TempTarget?
         @Published var percentage = 100.0
         @Published var maxValue: Decimal = 1.2
         @Published var viewPercantage = false
@@ -26,6 +28,7 @@ extension AddTempTarget {
         override func subscribe() {
             units = settingsManager.settings.units
             presets = storage.presets()
+            active = storage.current()
             maxValue = settingsManager.preferences.autosensMax
         }
 
