@@ -13,6 +13,19 @@ extension EnvironmentValues {
     }
 }
 
+private struct FlatGlassKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Each glass surface is drawn once into one picture. A long screen then only moves finished pictures
+    /// while scrolling, instead of blending gradients, rims and shadows again for every frame.
+    var flatGlass: Bool {
+        get { self[FlatGlassKey.self] }
+        set { self[FlatGlassKey.self] = newValue }
+    }
+}
+
 private extension Color {
     init(_ red: Int, _ green: Int, _ blue: Int) {
         self.init(.sRGB, red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255, opacity: 1)
@@ -142,8 +155,23 @@ struct GlassSurface<S: InsettableShape>: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appPalette) private var palette
+    @Environment(\.flatGlass) private var isFlat
+
+    /// Room for the shadow around the surface, which would be cut off at the edge of the picture
+    private static var shadowRoom: CGFloat { 18 }
 
     var body: some View {
+        if isFlat {
+            surface
+                .padding(Self.shadowRoom)
+                .drawingGroup()
+                .padding(-Self.shadowRoom)
+        } else {
+            surface
+        }
+    }
+
+    private var surface: some View {
         let dark = colorScheme == .dark
         let solid = tint != nil && strength >= 0.8
 
@@ -155,7 +183,7 @@ struct GlassSurface<S: InsettableShape>: View {
             y: 4
         )
 
-        ZStack {
+        return ZStack {
             if solid, let tint {
                 shape.fill(tint.opacity(0.92).shadow(shadow))
                 if palette == .calm { shape.fill(Color.gray.opacity(0.22)) }

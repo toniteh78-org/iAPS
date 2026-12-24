@@ -177,6 +177,10 @@ struct HomeDrop: View {
                 .rotationEffect(.degrees(glucose.degrees))
                 .animation(.bouncy(duration: 1, extraBounce: 0.2), value: glucose.degrees)
                 .shadow(color: .black.opacity(theme.dark ? 0.45 : 0.16), radius: 6, y: 3)
+                // One finished picture, so the shadow is not computed again while scrolling
+                .padding(18)
+                .drawingGroup()
+                .padding(-18)
 
             Circle()
                 .stroke(color.opacity(0.32), lineWidth: 3)

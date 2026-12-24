@@ -662,6 +662,7 @@ extension Home {
                     scrollZone.move(to: band)
                 }
             }
+            .environment(\.flatGlass, true)
             .scrollIndicators(.hidden)
             .coordinateSpace(name: "HomeScrollView")
             .overlay(alignment: .top) {

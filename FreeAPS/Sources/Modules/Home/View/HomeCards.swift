@@ -132,7 +132,8 @@ struct HomeActiveCard: View {
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(negative ? theme.lowText : theme.label)
             }
-            chart(theme).frame(height: 150)
+            // Two hundred points in three layers: one finished picture for the scrolling
+            chart(theme).frame(height: 150).padding(8).drawingGroup().padding(-8)
             Text("Last 24 hours")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(theme.secondary)
