@@ -334,13 +334,24 @@ struct MainChartCanvas: View {
                          } */
                         .onChange(of: scrollTrigger) {
                             DispatchQueue.main.async {
-                                scroll.scrollTo(ChartConfig.endID, anchor: .trailing)
+                                scroll.scrollTo(ChartConfig.endID, anchor: startPoint)
                             }
                         }
                 }
             }
         }
-        .defaultScrollAnchor(.trailing)
+        .defaultScrollAnchor(startPoint)
+    }
+
+    /// Where the chart stands before it is moved. With 2 hours "now" is in the middle: the past is to the left
+    /// and the forecast to the right, and both can be scrolled. With more hours it stands at the end, as before.
+    private var startPoint: UnitPoint {
+        let screen = geom.fullSize.width
+        let canScroll = geom.fullGlucoseWidth + geom.additionalWidth - screen
+        let forecastOutside = geom.additionalWidth - screen / 2
+        guard geom.showsTwoHours, canScroll > 0, forecastOutside > 0 else { return .trailing }
+        // The point is measured in the part which can be scrolled
+        return UnitPoint(x: 1 - forecastOutside / canScroll, y: 0.5)
     }
 
     private var yGridView: some View {

@@ -485,7 +485,8 @@ extension Home {
                 GlassSegmentsFirst(
                     items: [2, 4, 6, 12, 24].map { ($0, "\($0) " + NSLocalizedString("h", comment: "abbreviation for hours")) },
                     selection: state.hours,
-                    wait: 0.05,
+                    // The chart is drawn when the button has arrived, or it stops the button half way
+                    wait: 0.3,
                     select: { state.hours = $0 }
                 )
                 .contextMenu {

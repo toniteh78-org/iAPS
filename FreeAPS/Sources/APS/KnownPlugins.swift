@@ -79,6 +79,24 @@ enum KnownPlugins {
         }
     }
 
+    /// Starts the Bluetooth connection of iAPS to a Dexcom G5 or G6 again. Other apps keep their own connection.
+    /// Returns false for any other sensor, which is left alone.
+    static func restartConnection(of cgmManager: CGMManager) -> Bool {
+        guard let transmitter = (cgmManager as? CGMBLEKit.TransmitterManager)?.transmitter else { return false }
+        transmitter.stopScanning()
+        transmitter.resumeScanning()
+        return true
+    }
+
+    static func listensToDexcomTransmitter(_ cgmManager: CGMManager) -> Bool {
+        cgmManager is CGMBLEKit.TransmitterManager
+    }
+
+    /// The day on which a Dexcom G5 or G6 transmitter was used for the first time
+    static func transmitterActivation(_ cgmManager: CGMManager) -> Date? {
+        (cgmManager as? CGMBLEKit.TransmitterManager)?.latestReading?.activationDate
+    }
+
     static func appURLByPluginIdentifier(pluginIdentifier: String) -> URL? {
         switch pluginIdentifier {
         case G5CGMManager.pluginIdentifier:

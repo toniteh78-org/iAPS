@@ -198,6 +198,11 @@ final class MemoryMetricsService: NSObject, MXMetricManagerSubscriber {
                 let other = bg.cumulativeCPUResourceLimitExitCount // background-only in MetricKit: no fg counterpart
                     + bg.cumulativeBackgroundTaskAssertionTimeoutExitCount
                     + bg.cumulativeSuspendedWithLockedFileExitCount
+                debug(
+                    .default,
+                    "iOS ended iAPS, \(payload.timeStampBegin) to \(payload.timeStampEnd), build \(target?.build ?? "?"): "
+                        + "in use \(Self.reasons(fg)), in the background \(Self.reasons(bg))"
+                )
                 // Always file, even all-zero: once an exit payload has been seen for the
                 // build, crash/normal read 0 ("counted, none") instead of nil ("not counted").
                 Self.mutateBucket(matching: target) { bucket in
@@ -217,6 +222,38 @@ final class MemoryMetricsService: NSObject, MXMetricManagerSubscriber {
                 }
             }
         }
+    }
+
+    /// Only for the log: every reason with its number
+    private static func reasons(_ exits: MXForegroundExitData) -> String {
+        list([
+            ("normal", exits.cumulativeNormalAppExitCount),
+            ("too much memory", exits.cumulativeMemoryResourceLimitExitCount),
+            ("not responding", exits.cumulativeAppWatchdogExitCount),
+            ("bad access", exits.cumulativeBadAccessExitCount),
+            ("abnormal", exits.cumulativeAbnormalExitCount),
+            ("illegal instruction", exits.cumulativeIllegalInstructionExitCount)
+        ])
+    }
+
+    private static func reasons(_ exits: MXBackgroundExitData) -> String {
+        list([
+            ("normal", exits.cumulativeNormalAppExitCount),
+            ("too much memory", exits.cumulativeMemoryResourceLimitExitCount),
+            ("memory needed by iOS", exits.cumulativeMemoryPressureExitCount),
+            ("too much CPU", exits.cumulativeCPUResourceLimitExitCount),
+            ("not responding", exits.cumulativeAppWatchdogExitCount),
+            ("background time over", exits.cumulativeBackgroundTaskAssertionTimeoutExitCount),
+            ("locked file", exits.cumulativeSuspendedWithLockedFileExitCount),
+            ("bad access", exits.cumulativeBadAccessExitCount),
+            ("abnormal", exits.cumulativeAbnormalExitCount),
+            ("illegal instruction", exits.cumulativeIllegalInstructionExitCount)
+        ])
+    }
+
+    private static func list(_ counts: [(String, Int)]) -> String {
+        let found = counts.filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }
+        return found.isEmpty ? "0" : found.joined(separator: ", ")
     }
 
     // MARK: - Bucket storage

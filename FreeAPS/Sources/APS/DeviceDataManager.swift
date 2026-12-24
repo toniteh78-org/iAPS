@@ -109,6 +109,12 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
     /// When a new glucose found the loop still busy. Only used on processQueue.
     private var missedGlucose: Date?
 
+    /// Time from iOS for the look at the sensor connection after a launch
+    private let sensorCheckTime = LoopBackgroundTime(name: "Sensor connection")
+    /// When the sensor connection was started again. Only used on processQueue.
+    private var sensorRestarted: Date?
+    private var hasLoggedTransmitter = false
+
     private let pluginManager = PluginManager()
 
     private var displayGlucoseUnitObservers = WeakSynchronizedSet<DisplayGlucoseUnitObserver>()
@@ -246,6 +252,8 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
                 self.notifyObserversOfDisplayGlucoseUnitChange(to: unit)
             }
             .store(in: &lifetime)
+
+        checkSensorAfterLaunch()
     }
 
     var availablePumpManagers: [PumpManagerDescriptor] {
@@ -559,6 +567,7 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
 
     private func heartbeat(forceRecommendLoop: Bool) {
         processQueue.safeSync {
+            checkSensorConnection("heartbeat")
             fetchNewDataFromCgm { readingResult in
                 self.processCGMReadingResultAndLoop(readingResult: readingResult, forceRecommendLoop: forceRecommendLoop)
             }
@@ -607,6 +616,58 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
                 self.loopTime.end()
             }
         }
+    }
+
+    // MARK: The sensor connection
+
+    /// iOS often launches iAPS because the transmitter is sending. The value comes within seconds, so if there is
+    /// none after 20 seconds, the connection is not alive.
+    private func checkSensorAfterLaunch() {
+        guard let cgmManager, KnownPlugins.listensToDexcomTransmitter(cgmManager) else { return }
+        // Not in init itself: the app is still being launched
+        DispatchQueue.main.async { self.sensorCheckTime.begin() }
+        processQueue.asyncAfter(deadline: .now() + 20) {
+            self.checkSensorConnection("launch")
+            // The sensor library asks for the new connection after 2 seconds
+            self.processQueue.asyncAfter(deadline: .now() + 6) { self.sensorCheckTime.end() }
+        }
+    }
+
+    /// Starts the connection to a Dexcom G5 or G6 again when a value is overdue. After a launch by iOS it can be
+    /// taken for alive although it is not, and then nothing searches for the transmitter any more.
+    /// Only the connection: no glucose, no loop and no dose comes from here.
+    private func checkSensorConnection(_ reason: String) {
+        dispatchPrecondition(condition: .onQueue(processQueue))
+        guard let cgmManager, let last = glucoseStorage.latestDate() else { return }
+
+        let age = Date().timeIntervalSince(last)
+        // One value every 5 minutes, and it needs up to 20 seconds. Never while the transmitter may be sending.
+        let sinceSending = age.truncatingRemainder(dividingBy: 300)
+        guard age > 324, sinceSending > 24, sinceSending < 285 else { return }
+        if let sensorRestarted, Date().timeIntervalSince(sensorRestarted) < 4.5 * 60 { return }
+
+        guard KnownPlugins.restartConnection(of: cgmManager) else { return }
+        sensorRestarted = Date()
+        warning(
+            .deviceManager,
+            "Sensor connection: no value for \(Int(age / 60)) min, connecting again (\(reason))"
+        )
+    }
+
+    /// For the log: whether the new connection has helped, and once after a launch how old the transmitter is
+    private func logSensorConnection() {
+        if let restarted = sensorRestarted {
+            sensorRestarted = nil
+            debug(
+                .deviceManager,
+                "Sensor connection: a value came \(Int(Date().timeIntervalSince(restarted))) s after connecting again"
+            )
+        }
+        guard !hasLoggedTransmitter, let cgmManager,
+              let activation = KnownPlugins.transmitterActivation(cgmManager) else { return }
+        hasLoggedTransmitter = true
+        let days = Date().timeIntervalSince(activation) / 86400
+        debug(.deviceManager, "Sensor connection: the transmitter is \(String(format: "%.1f", days)) days old")
     }
 
     // MARK: A glucose which came during a loop
@@ -941,6 +1002,7 @@ extension BaseDeviceDataManager: CGMManagerDelegate {
         // TODO: [loopkit] remove this debug log?
         debug(.deviceManager, "hasNew readingResult: \(readingResult)")
         processCGMReadingResultAndLoop(readingResult: readingResult, forceRecommendLoop: false)
+        if case .newData = readingResult { logSensorConnection() }
     }
 
     func cgmManager(_: LoopKit.CGMManager, hasNew events: [PersistedCgmEvent]) {
@@ -1107,6 +1169,9 @@ protocol PumpTimeZoneObserver {
 extension BaseDeviceDataManager {
     func didBecomeActive() {
         updatePumpManagerBLEHeartbeatPreference()
+        // Again a little later, when the first look was in a moment in which the transmitter may be sending
+        processQueue.async { self.checkSensorConnection("opened") }
+        processQueue.asyncAfter(deadline: .now() + 50) { self.checkSensorConnection("open") }
     }
 
     func updatePumpManagerBLEHeartbeatPreference() {
@@ -1266,10 +1331,15 @@ extension BaseDeviceDataManager {
 private final class LoopBackgroundTime {
     private let lock = NSLock()
     private var task: UIBackgroundTaskIdentifier = .invalid
+    private let name: String
+
+    init(name: String = "New glucose") {
+        self.name = name
+    }
 
     func begin() {
-        let new = UIApplication.shared.beginBackgroundTask(withName: "New glucose") { [weak self] in
-            debug(.deviceManager, "Background time for the loop has expired")
+        let new = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self, name] in
+            debug(.deviceManager, "Background time has expired: \(name)")
             self?.end()
         }
         replace(with: new)
