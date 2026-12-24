@@ -31,7 +31,7 @@ extension BolusCalculatorConfig {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
                     HStack {
                         Toggle("Use Bolus Calculator", isOn: $state.useCalc)

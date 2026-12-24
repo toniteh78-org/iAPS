@@ -5,7 +5,6 @@ extension BasalProfileEditor {
     struct RootView: BaseView {
         let resolver: Resolver
         @StateObject var state: StateModel
-        @State private var editMode = EditMode.inactive
         @Environment(\.dismiss) var dismiss
 
         @FetchRequest(
@@ -15,16 +14,23 @@ extension BasalProfileEditor {
         let saveNewConcentration: Bool
         let coredataContext = CoreDataStack.shared.persistentContainer.viewContext
 
-        private var dateFormatter: DateFormatter {
-            let formatter = DateFormatter()
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.timeStyle = .short
-            return formatter
-        }
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.appPalette) private var palette
+
+        private var theme: AppTheme { AppTheme(palette, colorScheme) }
 
         private var rateFormatter: NumberFormatter {
             let formatter = NumberFormatter()
             formatter.numberStyle = .decimal
+            return formatter
+        }
+
+        /// Two digits, so that the rates stand below each other
+        private var scheduleFormatter: NumberFormatter {
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .decimal
+            formatter.minimumFractionDigits = 2
+            formatter.maximumFractionDigits = 3
             return formatter
         }
 
@@ -43,11 +49,12 @@ extension BasalProfileEditor {
         }
 
         var body: some View {
-            Form {
+            Group {
                 if !saveNewConcentration {
                     basalProfileView
                 } else {
-                    concentrationView
+                    GlassForm { concentrationView }
+                        .onAppear { state.validate() }
                 }
             }
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -55,130 +62,33 @@ extension BasalProfileEditor {
                 set = Decimal(concentration.last?.concentration ?? 1)
             }
             .navigationTitle(saveNewConcentration ? "Insulin Concentration" : "Basal Profile")
-            .navigationBarTitleDisplayMode(.automatic)
-            .navigationBarItems(
-                trailing: !saveNewConcentration ? EditButton() : nil
-            )
-            .environment(\.editMode, $editMode)
-            .onAppear {
-                state.validate()
-            }
-        }
-
-        private func pickers(for index: Int) -> some View {
-            GeometryReader { geometry in
-                VStack {
-                    HStack {
-                        Text("Rate").frame(width: geometry.size.width / 2)
-                        Text("Time").frame(width: geometry.size.width / 2)
-                    }
-                    HStack(spacing: 0) {
-                        Picker(selection: $state.items[index].rateIndex, label: EmptyView()) {
-                            ForEach(0 ..< state.rateValues.count, id: \.self) { i in
-                                Text(
-                                    (
-                                        self.rateFormatter
-                                            .string(from: state.rateValues[i] as NSNumber) ?? ""
-                                    ) + " U/hr"
-                                ).tag(i)
-                            }
-                        }
-                        .onChange(of: state.items[index].rateIndex) { state.calcTotal() }
-                        .frame(maxWidth: geometry.size.width / 2)
-                        .clipped()
-
-                        Picker(selection: $state.items[index].timeIndex, label: EmptyView()) {
-                            ForEach(0 ..< state.timeValues.count, id: \.self) { i in
-                                Text(
-                                    self.dateFormatter
-                                        .string(from: Date(
-                                            timeIntervalSince1970: state
-                                                .timeValues[i]
-                                        ))
-                                ).tag(i)
-                            }
-                        }
-                        .onChange(of: state.items[index].timeIndex) { state.calcTotal() }
-                        .frame(maxWidth: geometry.size.width / 2)
-                        .clipped()
-                    }
-                }
-            }
-        }
-
-        private var list: some View {
-            List {
-                ForEach(state.items.indexed(), id: \.1.id) { index, item in
-                    NavigationLink(destination: pickers(for: index)) {
-                        HStack {
-                            Text("Rate").foregroundColor(.secondary)
-                            Text(
-                                "\(rateFormatter.string(from: state.rateValues[item.rateIndex] as NSNumber) ?? "0") U/hr"
-                            )
-                            Spacer()
-                            Text("starts at").foregroundColor(.secondary)
-                            Text(
-                                "\(dateFormatter.string(from: Date(timeIntervalSince1970: state.timeValues[item.timeIndex])))"
-                            )
-                        }
-                    }
-                    .moveDisabled(true)
-                }
-                .onDelete(perform: onDelete)
-            }
-        }
-
-        private var addButton: some View {
-            guard state.canAdd else {
-                return AnyView(EmptyView())
-            }
-
-            switch editMode {
-            case .inactive:
-                return AnyView(Button(action: onAdd) { Text("Add") })
-            default:
-                return AnyView(EmptyView())
-            }
+            .navigationBarTitleDisplayMode(.inline)
         }
 
         private var basalProfileView: some View {
-            Group {
-                Section {
-                    list
-                    addButton
-                } header: {
-                    HStack {
-                        Text("Schedule")
-                        Text("(standard units / hour)")
-                    }
-                }
-
-                Section {
-                    HStack {
-                        Text("Total")
-                            .bold()
-                            .foregroundColor(.primary)
-                        Spacer()
-                        Text((rateFormatter.string(from: state.total as NSNumber) ?? "0") + " ")
-                            .foregroundColor(.primary) +
-                            Text("U/day")
-                            .foregroundColor(.secondary)
-                    }
-                }
-                Section {
-                    HStack {
-                        if state.syncInProgress {
-                            ProgressView().padding(.trailing, 10)
-                        }
-                        Button { state.save() }
-                        label: {
-                            Text(state.syncInProgress ? "Saving..." : "Save on Pump")
-                        }
-                        .disabled(state.syncInProgress || state.items.isEmpty)
-                    }
-                }
-            }
+            GlassSchedule(
+                color: theme.insulin,
+                textColor: theme.insulinText,
+                page: .bolus,
+                times: state.timeValues,
+                values: state.rateValues,
+                unit: NSLocalizedString("U/hr", comment: ""),
+                text: text,
+                totalUnit: NSLocalizedString(" U", comment: "Insulin unit").trimmingCharacters(in: .whitespaces),
+                saveTitle: NSLocalizedString("Save on Pump", comment: ""),
+                isSaving: state.syncInProgress,
+                isSaved: state.saved,
+                prepare: state.validate,
+                load: { state.items.map { ScheduleEntry(id: $0.id, time: $0.timeIndex, value: $0.rateIndex) } },
+                store: { entries in
+                    state.items = entries.map { Item(rateIndex: $0.value, timeIndex: $0.time) }
+                    state.calcTotal()
+                },
+                save: state.save
+            ) { EmptyView() }
         }
+
+        private func text(_ value: Decimal) -> String { scheduleFormatter.string(from: value as NSNumber) ?? "0" }
 
         private var concentrationView: some View {
             Group {
@@ -187,7 +97,7 @@ extension BasalProfileEditor {
                 } header: { Text("Insulin Concentration") }
 
                 Section {
-                    Picker("Insulin", selection: $set) {
+                    GlassPicker("Insulin", selection: $set) {
                         Text("U100").tag(Decimal(1))
                         Text("U200").tag(Decimal(2))
                         if state.allowDilution {
@@ -253,16 +163,6 @@ extension BasalProfileEditor {
                     comment: "Insulin alert message"
                 ))
             }
-        }
-
-        func onAdd() {
-            state.add()
-        }
-
-        private func onDelete(offsets: IndexSet) {
-            state.items.remove(atOffsets: offsets)
-            state.validate()
-            state.calcTotal()
         }
 
         private func save() {

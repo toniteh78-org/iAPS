@@ -27,7 +27,7 @@ extension Calibrations {
 
         var body: some View {
             GeometryReader { geo in
-                Form {
+                GlassForm {
                     Section(header: Text("Add calibration")) {
                         HStack {
                             Text("Meter glucose")

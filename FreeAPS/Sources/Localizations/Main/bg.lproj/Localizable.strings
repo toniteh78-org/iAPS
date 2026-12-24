@@ -1557,3 +1557,9 @@
 
 /* Both buttons, profile and target */
 "Both" = "И двата";
+
+/* Sum of the basal schedule */
+"Total for the day" = "Общо за деня";
+
+/* Back to the saved value, the value follows */
+"Revert" = "Върни";

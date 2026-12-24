@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		7C3D91A2B4E65F8091A2D515 /* BolusGlassView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */; };
 		7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */; };
+		7C3D91A2B4E65F8091A2D521 /* GlassSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D520 /* GlassSchedule.swift */; };
 		7C3D91A2B4E65F8091A2D51A /* GlassForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */; };
 		7C3D91A2B4E65F8091A2D51D /* ActionSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50D /* ActionSymbol.swift */; };
 		7C3D91A2B4E65F8091A2D51E /* ActionSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50D /* ActionSymbol.swift */; };
@@ -652,6 +653,7 @@
 /* Begin PBXFileReference section */
 		7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BolusGlassView.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassControls.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D520 /* GlassSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassSchedule.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassForms.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D50D /* ActionSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionSymbol.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D50E /* WatchBolusLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBolusLog.swift; sourceTree = "<group>"; };
@@ -2166,6 +2168,7 @@
 				7C3D91A2B4E65F8091A2D501 /* Glass.swift */,
 				7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */,
 				7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */,
+				7C3D91A2B4E65F8091A2D520 /* GlassSchedule.swift */,
 				7C3D91A2B4E65F8091A2D50D /* ActionSymbol.swift */,
 			);
 			path = Views;
@@ -3672,6 +3675,7 @@
 				7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */,
 				7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */,
 				7C3D91A2B4E65F8091A2D51A /* GlassForms.swift in Sources */,
+				7C3D91A2B4E65F8091A2D521 /* GlassSchedule.swift in Sources */,
 				7C3D91A2B4E65F8091A2D51D /* ActionSymbol.swift in Sources */,
 				7C3D91A2B4E65F8091A2D51F /* WatchBolusLog.swift in Sources */,
 				3811DEAC25C9D88300A708ED /* NightscoutManager.swift in Sources */,

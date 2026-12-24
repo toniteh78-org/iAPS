@@ -94,7 +94,7 @@ struct FoodSearchSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            GlassForm {
                 Section(
                     header: Text("Food Search Provider Configuration"),
                 ) {
@@ -289,7 +289,7 @@ struct FoodSearchSettingsView: View {
                             "Choose a specific language and region for AI output."
                         )
                     ) {
-                        Picker("Nutrition Authority", selection: $preferredNutritionAuthority) {
+                        GlassPicker("Nutrition Authority", selection: $preferredNutritionAuthority) {
                             ForEach(NutritionAuthority.allCases, id: \.self) { authority in
                                 Text(authority.description).tag(authority)
                             }
@@ -440,8 +440,6 @@ struct FoodSearchSettingsView: View {
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background { GlassPage(kind: .home) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button {

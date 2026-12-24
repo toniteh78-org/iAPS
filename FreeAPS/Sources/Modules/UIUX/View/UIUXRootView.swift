@@ -37,7 +37,7 @@ extension UIUX {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
                     Text("Main Chart settings").navigationLink(to: .mainChartConfig, from: self)
                 } header: { Text("Main Chart") }
@@ -89,12 +89,12 @@ extension UIUX {
                 } header: { Text("Add Meal View settings ") }
 
                 Section {
-                    Picker(selection: $state.lightMode, label: Text("Color Scheme")) {
+                    GlassPicker(selection: $state.lightMode, label: Text("Color Scheme")) {
                         ForEach(LightMode.allCases) { item in
                             Text(NSLocalizedString(item.rawValue, comment: "ColorScheme Selection"))
                         }
                     }
-                    Picker(selection: $state.palette, label: Text("Colours")) {
+                    GlassPicker(selection: $state.palette, label: Text("Colours")) {
                         ForEach(AppPalette.allCases) { item in
                             Text(NSLocalizedString(item.rawValue, comment: "Colour variant of the app"))
                         }

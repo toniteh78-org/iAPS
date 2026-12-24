@@ -26,9 +26,9 @@ extension PreferencesEditor {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
-                    Picker("Glucose units", selection: $state.unitsIndex) {
+                    GlassPicker("Glucose units", selection: $state.unitsIndex) {
                         Text("mg/dL").tag(0)
                         Text("mmol/L").tag(1)
                     }
@@ -85,7 +85,7 @@ extension PreferencesEditor {
                                         isDisabled: false
                                     )
                                 case .insulinCurve:
-                                    Picker(
+                                    GlassPicker(
                                         selection: $state.sections[sectionIndex].fields[fieldIndex].insulinCurveValue,
                                         label: Text(field.displayName)
                                     ) {

@@ -12,7 +12,7 @@ extension AppleHealthKit {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
                     Toggle("Connect to Apple Health", isOn: $state.useAppleHealth)
                     HStack {

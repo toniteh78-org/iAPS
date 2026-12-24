@@ -22,7 +22,7 @@ extension PumpSettingsEditor {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section(
                     header: Text("Delivery limits"),
                     footer: Text(

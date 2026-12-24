@@ -23,7 +23,7 @@ extension CGM {
 
         var body: some View {
             NavigationView {
-                Form {
+                GlassForm {
                     if let cgmManager = state.deviceManager.cgmManager as? CGMManagerUI,
                        cgmManager.isOnboarded
                     {

@@ -56,7 +56,7 @@ extension AutoISF {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
                     HStack {
                         Toggle(isOn: $state.autoisf) {

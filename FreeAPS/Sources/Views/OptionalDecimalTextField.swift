@@ -91,7 +91,7 @@ public struct OptionalDecimalTextField: UIViewRepresentable {
             action: #selector(Coordinator.clearText)
         )
         let cancelButton = UIBarButtonItem(
-            title: "Cancel",
+            title: NSLocalizedString("Cancel", comment: ""),
             style: .plain,
             target: context.coordinator,
             action: #selector(Coordinator.cancelEdit)

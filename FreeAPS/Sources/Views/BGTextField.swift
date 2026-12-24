@@ -7,6 +7,8 @@ struct BGTextField: View {
     var isDisabled: Bool
     var liveEditing: Bool // when true: update the value as the user types; when false: only update the value when the user finishes typing (closes the keyboard)
 
+    @Environment(\.isGlassForm) private var isGlassForm
+
     init(
         _ placeholder: String,
         mgdlValue: Binding<Decimal>,
@@ -54,6 +56,9 @@ struct BGTextField: View {
 
             Text(units == .mmolL ? LocalizedStringKey("mmol/L") : LocalizedStringKey("mg/dL"))
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: isGlassForm, vertical: false)
         }
+        // The name of the setting in front of it gets the rest of the width
+        .layoutPriority(isGlassForm ? -1 : 0)
     }
 }

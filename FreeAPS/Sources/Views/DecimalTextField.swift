@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-public struct DecimalTextField: UIViewRepresentable {
+public struct DecimalTextField: View {
     var placeholder: String
     @Binding var value: Decimal
     var textColor: UIColor
@@ -53,13 +53,115 @@ public struct DecimalTextField: UIViewRepresentable {
         self.font = font
     }
 
+    @Environment(\.isGlassForm) private var isGlassForm
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    public var body: some View {
+        if isGlassForm {
+            // The name of the setting gets all of the width which the number does not need
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                core(isBoxed: true).fixedSize()
+            }
+            .layoutPriority(-1)
+        } else {
+            core(isBoxed: false)
+        }
+    }
+
+    private func core(isBoxed: Bool) -> some View {
+        DecimalTextFieldCore(
+            placeholder: placeholder,
+            value: $value,
+            textColor: textColor,
+            textAlignment: isBoxed ? .center : textAlignment,
+            keyboardType: keyboardType,
+            autocapitalizationType: autocapitalizationType,
+            autocorrectionType: autocorrectionType,
+            maxLength: maxLength,
+            textFieldDidBeginEditing: textFieldDidBeginEditing,
+            formatter: formatter,
+            autofocus: autofocus,
+            cleanInput: cleanInput,
+            allowDecimalSeparator: allowDecimalSeparator,
+            liveEditing: liveEditing,
+            font: isBoxed ? boxFont : font,
+            isBoxed: isBoxed
+        )
+    }
+
+    /// Grows with the text size of the user, like the name of the setting
+    private var boxFont: UIFont {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+        return UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17, weight: .bold), compatibleWith: traits)
+    }
+}
+
+/// A number in a field of its own, on the pages with tiles
+private final class BoxedTextField: UITextField {
+    private static let margin: CGFloat = 12
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.cornerRadius = 12
+        layer.cornerCurve = .continuous
+        addTarget(self, action: #selector(showState), for: [.editingDidBegin, .editingDidEnd])
+        showState()
+    }
+
+    @available(*, unavailable) required init?(coder _: NSCoder) { nil }
+
+    override var text: String? {
+        didSet { invalidateIntrinsicContentSize() }
+    }
+
+    override var isEnabled: Bool {
+        didSet { showState() }
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let size = super.intrinsicContentSize
+        return CGSize(width: max(size.width + 2 * Self.margin + 4, isEditing ? 84 : 58), height: max(size.height + 10, 36))
+    }
+
+    override func textRect(forBounds bounds: CGRect) -> CGRect { bounds.insetBy(dx: Self.margin, dy: 0) }
+    override func editingRect(forBounds bounds: CGRect) -> CGRect { bounds.insetBy(dx: Self.margin, dy: 0) }
+
+    /// A value which can't be typed here, as the limits of a Dana, has no field
+    @objc private func showState() {
+        backgroundColor = isEditing ? .systemBackground : isEnabled ? .tertiarySystemFill : .clear
+        layer.borderWidth = isEditing ? 2.5 : 0
+        layer.borderColor = UIColor.systemBlue.cgColor
+        invalidateIntrinsicContentSize()
+    }
+}
+
+struct DecimalTextFieldCore: UIViewRepresentable {
+    var placeholder: String
+    @Binding var value: Decimal
+    var textColor: UIColor
+    var textAlignment: NSTextAlignment
+    var keyboardType: UIKeyboardType
+    var autocapitalizationType: UITextAutocapitalizationType
+    var autocorrectionType: UITextAutocorrectionType
+    var maxLength: Int?
+    var textFieldDidBeginEditing: (() -> Void)?
+    var formatter: NumberFormatter
+    var autofocus: Bool
+    var cleanInput: Bool
+    var allowDecimalSeparator: Bool
+    var liveEditing: Bool // when true: update the value as the user types; when false: only update the value when the user finishes typing (closes the keyboard)
+    var font: UIFont?
+
+    let isBoxed: Bool
+
     private func valueAsText() -> String? {
         /// show no value initially, i.e. empty String
         value == 0 ? "" : formatter.string(for: value)
     }
 
-    public func makeUIView(context: Context) -> UITextField {
-        let textField = UITextField()
+    func makeUIView(context: Context) -> UITextField {
+        let textField: UITextField = isBoxed ? BoxedTextField() : UITextField()
         context.coordinator.textField = textField
 
         if cleanInput {
@@ -75,9 +177,11 @@ public struct DecimalTextField: UIViewRepresentable {
         textField.placeholder = placeholder
         if let font {
             textField.font = font
-            textField.adjustsFontSizeToFitWidth = true
-            textField.minimumFontSize = font.pointSize / 2
-            textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            if !isBoxed {
+                textField.adjustsFontSizeToFitWidth = true
+                textField.minimumFontSize = font.pointSize / 2
+                textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            }
         }
 
         textField.setContentHuggingPriority(.required, for: .vertical)
@@ -102,7 +206,7 @@ public struct DecimalTextField: UIViewRepresentable {
             action: #selector(Coordinator.clearText)
         )
         let cancelButton = UIBarButtonItem(
-            title: "Cancel",
+            title: NSLocalizedString("Cancel", comment: ""),
             style: .plain,
             target: context.coordinator,
             action: #selector(Coordinator.cancelEdit)
@@ -115,13 +219,18 @@ public struct DecimalTextField: UIViewRepresentable {
         return toolbar
     }
 
-    public func updateUIView(_ textField: UITextField, context: Context) {
+    func updateUIView(_ textField: UITextField, context: Context) {
         if !context.coordinator.isEditing || abs(context.coordinator.previousSeenValue - value) > 0.0000001 {
             context.coordinator.previousSeenValue = value
             let newText = valueAsText()
             if textField.text != newText {
                 textField.text = newText
             }
+        }
+        if isBoxed {
+            if textField.font != font { textField.font = font }
+            let isEnabled = context.environment.isEnabled
+            if textField.isEnabled != isEnabled { textField.isEnabled = isEnabled }
         }
         textField.textColor = textColor
         textField.textAlignment = textAlignment
@@ -138,14 +247,14 @@ public struct DecimalTextField: UIViewRepresentable {
         }
     }
 
-    public func makeCoordinator() -> Coordinator {
+    func makeCoordinator() -> Coordinator {
         Coordinator(self, maxLength: maxLength)
     }
 
     fileprivate static let allowedCharacters = CharacterSet(charactersIn: "0123456789,.")
 
-    public final class Coordinator: NSObject {
-        var parent: DecimalTextField
+    final class Coordinator: NSObject {
+        var parent: DecimalTextFieldCore
         var textField: UITextField?
         let maxLength: Int?
         var didBecomeFirstResponder = false
@@ -155,7 +264,7 @@ public struct DecimalTextField: UIViewRepresentable {
 
         var cachedToolbar: UIToolbar?
 
-        init(_ parent: DecimalTextField, maxLength: Int?) {
+        init(_ parent: DecimalTextFieldCore, maxLength: Int?) {
             self.parent = parent
             self.maxLength = maxLength
             decimalFormatter = NumberFormatter()
@@ -179,7 +288,7 @@ public struct DecimalTextField: UIViewRepresentable {
             }
         }
 
-        @objc public func textFieldDidEndEditing(_: UITextField) {
+        @objc func textFieldDidEndEditing(_: UITextField) {
             guard let textField = self.textField else { return }
 
             let proposedText = textField.text ?? ""
@@ -213,14 +322,14 @@ public struct DecimalTextField: UIViewRepresentable {
     }
 }
 
-extension DecimalTextField.Coordinator: UITextFieldDelegate {
-    public func textField(
+extension DecimalTextFieldCore.Coordinator: UITextFieldDelegate {
+    func textField(
         _ textField: UITextField,
         shouldChangeCharactersIn range: NSRange,
         replacementString string: String
     ) -> Bool {
         // Check if the input is a number or the decimal separator
-        let isAllowed = DecimalTextField.allowedCharacters.isSuperset(of: CharacterSet(charactersIn: string))
+        let isAllowed = DecimalTextFieldCore.allowedCharacters.isSuperset(of: CharacterSet(charactersIn: string))
         if !isAllowed { return false }
 
         if let text = textField.text {
@@ -238,7 +347,7 @@ extension DecimalTextField.Coordinator: UITextFieldDelegate {
         return true
     }
 
-    public func textFieldDidBeginEditing(_: UITextField) {
+    func textFieldDidBeginEditing(_: UITextField) {
         parent.textFieldDidBeginEditing?()
     }
 }

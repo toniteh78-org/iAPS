@@ -4243,3 +4243,9 @@ Enact a temp Basal or a temp target */
 
 /* Both buttons, profile and target */
 "Both" = "Both";
+
+/* Sum of the basal schedule */
+"Total for the day" = "Total for the day";
+
+/* Back to the saved value, the value follows */
+"Revert" = "Revert to";

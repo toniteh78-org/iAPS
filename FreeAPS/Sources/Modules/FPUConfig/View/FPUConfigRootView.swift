@@ -26,7 +26,7 @@ extension FPUConfig {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
                     Toggle("Convert fat and protein into carb equivalents", isOn: $state.fatProteinConversion)
                 } footer: {

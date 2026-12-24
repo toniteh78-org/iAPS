@@ -116,7 +116,7 @@ extension NotificationsConfig {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
                     Toggle("Show glucose on the app badge", isOn: $state.glucoseBadge)
                     Toggle("Always Notify Glucose", isOn: $state.glucoseNotificationsAlways)

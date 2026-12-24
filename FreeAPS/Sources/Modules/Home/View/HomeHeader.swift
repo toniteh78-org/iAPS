@@ -287,6 +287,7 @@ struct HomeTile<Badge: View>: View {
     var valueColor: Color?
     @ViewBuilder var badge: () -> Badge
 
+    @Environment(\.homeTileTitleSize) private var titleSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appPalette) private var palette
 
@@ -295,8 +296,9 @@ struct HomeTile<Badge: View>: View {
 
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: titleSize, weight: .medium))
                 .foregroundStyle(theme.secondary)
+                .frame(height: 14, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value)
                     .font(.system(size: 19, weight: .bold))
@@ -308,6 +310,7 @@ struct HomeTile<Badge: View>: View {
                         .foregroundStyle(theme.secondary)
                 }
             }
+            .frame(height: 23, alignment: .leading)
             GlassBar(fraction: fraction, color: color)
         }
         .lineLimit(1)
@@ -318,6 +321,32 @@ struct HomeTile<Badge: View>: View {
         .glassCard(18)
         .overlay(alignment: .topTrailing) { badge().offset(x: 3, y: -6) }
         .contentShape(Rectangle())
+    }
+}
+
+/// All tiles beside each other have the same size of the title: the one with which the longest of them fits
+enum HomeTileTitle {
+    static let largest: CGFloat = 11.5
+
+    static func size(_ titles: [String], rowWidth: CGFloat) -> CGFloat {
+        guard rowWidth > 0, !titles.isEmpty else { return largest }
+        let gaps = 8 * CGFloat(titles.count - 1)
+        let room = (rowWidth - gaps) / CGFloat(titles.count) - 22
+        let font = UIFont.systemFont(ofSize: largest, weight: .medium)
+        let longest = titles.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        guard longest > room, longest > 0 else { return largest }
+        return max(largest * room / longest * 0.98, 7)
+    }
+}
+
+private struct HomeTileTitleSizeKey: EnvironmentKey {
+    static let defaultValue = HomeTileTitle.largest
+}
+
+extension EnvironmentValues {
+    var homeTileTitleSize: CGFloat {
+        get { self[HomeTileTitleSizeKey.self] }
+        set { self[HomeTileTitleSizeKey.self] = newValue }
     }
 }
 

@@ -10,6 +10,7 @@ extension Home {
         let resolver: Resolver
 
         @StateObject var state: StateModel
+        @State private var tilesWidth: CGFloat = 0
         @State var showCancelAlert = false
         @State var showCancelTTAlert = false
         @State var showExpirationAlert = false
@@ -199,7 +200,7 @@ extension Home {
                 let cob = state.data.suggestion?.cob
                 let iob = state.data.iob
                 HomeTile(
-                    title: NSLocalizedString("Carbs", comment: ""),
+                    title: NSLocalizedString("Food", comment: ""),
                     value: cob.map { HomeFormat.text($0, HomeFormat.whole) } ?? "?",
                     unit: NSLocalizedString(" g", comment: "gram of carbs").trimmingCharacters(in: .whitespaces),
                     fraction: part(cob ?? 0, of: state.maxCOB),
@@ -224,6 +225,23 @@ extension Home {
                 )
                 .onTapGesture { openPump() }
             }
+            .environment(\.homeTileTitleSize, HomeTileTitle.size(tileTitles, rowWidth: tilesWidth))
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { tilesWidth = geo.size.width }
+                        .onChange(of: geo.size.width) { tilesWidth = geo.size.width }
+                }
+            }
+        }
+
+        private var tileTitles: [String] {
+            [
+                NSLocalizedString("Food", comment: ""),
+                NSLocalizedString("Insulin", comment: ""),
+                NSLocalizedString("Reservoir", comment: "Home tile"),
+                NSLocalizedString(state.pumpExpiresAtDate == nil ? "Battery" : "Time left", comment: "")
+            ]
         }
 
         private func part(_ value: Decimal, of whole: Decimal) -> Double {

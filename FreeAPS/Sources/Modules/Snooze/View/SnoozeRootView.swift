@@ -117,7 +117,7 @@ extension Snooze {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
                     Text(snoozeDescription).lineLimit(nil)
                     snoozePicker

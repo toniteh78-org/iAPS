@@ -74,7 +74,7 @@ extension AutotuneConfig {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 autotuneToggles
                 runSection
                 runningIndicator

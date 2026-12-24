@@ -50,17 +50,14 @@ extension Settings {
                             .padding(15)
                             .glassCard(22)
                     } else {
-                        reportCard
                         devices
-                        therapy
                         services
+                        configuration
                         algorithm
                         extras
                         hypo
                         developer
                     }
-
-                    version
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
@@ -89,10 +86,10 @@ extension Settings {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Closed loop").font(.system(size: 18, weight: .bold)).foregroundStyle(theme.label)
-                    Text(versionAndExpiry)
+                    Text(verbatim: versionText)
                         .font(.system(size: 13))
                         .foregroundStyle(theme.secondary)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
                 Toggle("Closed loop", isOn: $state.closedLoop).labelsHidden().tint(theme.inRange)
@@ -102,15 +99,12 @@ extension Settings {
             .glassCard(26, tint: state.closedLoop ? theme.inRange : .gray, strength: state.closedLoop ? 0.36 : 0.2)
         }
 
-        private var versionAndExpiry: String {
-            let version = "iAPS " + state.versionNumber
+        private var versionText: String {
+            let text = "iAPS v\(state.versionNumber) (\(state.buildNumber))\nBranch: \(state.branch) \(state.copyrightNotice)"
             // Same date the expiry alert counts down to: the profile's for Xcode installs,
             // build date + 90 days for TestFlight (whose profile outlives the build by months).
-            guard Bundle.main.profileExpirationDate != nil, let date = BuildExpirationManager.shared.expirationDate else {
-                return version
-            }
-            return version + " · " + NSLocalizedString("the build is valid until", comment: "Before a date") + " " +
-                date.formatted(.dateTime.day().month().year())
+            guard Bundle.main.profileExpirationDate != nil else { return text }
+            return text + "\nBuild Expires: " + BuildExpirationManager.shared.expirationDateText
         }
 
         @ViewBuilder private var newerRelease: some View {
@@ -127,27 +121,6 @@ extension Settings {
             }
         }
 
-        private var reportCard: some View {
-            NavigationLink(destination: RptRootView(resolver: resolver)) {
-                HStack(spacing: 13) {
-                    Image(systemName: "chart.bar.fill")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(theme.insulinText)
-                        .frame(width: 31)
-                        .accessibilityHidden(true)
-                    Text("Report").font(.system(size: 18, weight: .bold)).foregroundStyle(theme.label)
-                    Spacer(minLength: 6)
-                    Text("days, charts, PDF").font(.system(size: 14.5)).foregroundStyle(theme.secondary)
-                    chevron
-                }
-                .padding(.horizontal, 15)
-                .frame(minHeight: 60)
-                .glassCard(26, tint: theme.insulin, strength: 0.25)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-
         private var chevron: some View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
@@ -161,14 +134,26 @@ extension Settings {
             group("Devices") {
                 link("Pump", .pumpConfig, "cross.case.fill", theme.insulin, value: state.pumpName)
                 line
-                link("Sensor", .cgm, "sensor.tag.radiowaves.forward.fill", theme.inRange, value: "CGM")
+                link("CGM", .cgm, "sensor.tag.radiowaves.forward.fill", theme.inRange)
                 line
                 link("Watch", .watch, "applewatch", theme.label)
             }
         }
 
-        private var therapy: some View {
-            group("Therapy") {
+        private var services: some View {
+            group("Services") {
+                link("Nightscout", .nighscoutConfig, "moon.fill", theme.ratio)
+                line
+                if HKHealthStore.isHealthDataAvailable() {
+                    link("Apple Health", .healthkit, "heart.fill", .pink)
+                    line
+                }
+                link("Notifications", .notificationsConfig, "bell.fill", theme.low)
+            }
+        }
+
+        private var configuration: some View {
+            group("Configuration") {
                 link("Pump Settings", .pumpSettingsEditor, "slider.horizontal.3", theme.insulin)
                 line
                 link("Basal Profile", .basalProfileEditor(saveNewConcentration: false), "stairs", theme.insulin)
@@ -181,48 +166,43 @@ extension Settings {
             }
         }
 
-        private var services: some View {
-            group("Connections") {
-                link("Nightscout", .nighscoutConfig, "moon.fill", theme.ratio)
-                line
-                if HKHealthStore.isHealthDataAvailable() {
-                    link("Apple Health", .healthkit, "heart.fill", .pink)
-                    line
-                }
-                link("Notifications", .notificationsConfig, "bell.fill", theme.low)
-            }
-        }
-
         private var algorithm: some View {
-            group("Algorithm") {
+            group("OpenAPS") {
                 link("OpenAPS", .preferencesEditor, "cpu", theme.settings)
-                line
-                link("Auto ISF", .autoISF, text: "Auto", theme.profile)
-                line
-                link("Dynamic ISF", .dynamicISF, text: "Dyn", theme.ratio)
                 line
                 link("Autotune", .autotuneConfig, "wand.and.stars", theme.inRange)
             }
         }
 
         private var extras: some View {
-            group("Additional") {
+            group("Extra Features") {
                 Group {
+                    link("App Icons", .iconConfig, "app.fill", theme.ratio)
+                    line
+                    NavigationLink(destination: RptRootView(resolver: resolver)) {
+                        row("Report", SettingsIcon(image: "chart.bar.fill", color: theme.insulin), value: nil)
+                    }
+                    .buttonStyle(.plain)
+                    line
+                    link("Auto ISF", .autoISF, text: "Auto", theme.profile)
+                    line
                     link("Bolus Calculator", .bolusCalculatorConfig, "plus.forwardslash.minus", theme.insulin)
                     line
-                    link("Fat And Protein Conversion", .fpuConfig, text: "FPU", theme.high)
-                    line
+                }
+                Group {
                     link("Calendar", .calendar, "calendar", theme.low)
                     line
                     link("Contact Image", .contactTrick, "person.crop.rectangle", theme.profile)
                     line
+                    link("Dynamic ISF", .dynamicISF, text: "Dyn", theme.ratio)
+                    line
                 }
                 Group {
-                    link("UI/UX", .uiConfig, "square.grid.2x2.fill", theme.insulin)
-                    line
-                    link("App Icons", .iconConfig, "app.fill", theme.ratio)
+                    link("Fat And Protein Conversion", .fpuConfig, text: "FPU", theme.high)
                     line
                     link("Sharing", .sharing, "square.and.arrow.up", theme.settings)
+                    line
+                    link("UI/UX", .uiConfig, "square.grid.2x2.fill", theme.insulin)
                 }
             }
         }
@@ -273,15 +253,6 @@ extension Settings {
                     debugFiles
                 }
             }
-        }
-
-        private var version: some View {
-            Text(verbatim: "iAPS v\(state.versionNumber) (\(state.buildNumber))\nBranch: \(state.branch) \(state.copyrightNotice)")
-                .font(.system(size: 12))
-                .foregroundStyle(theme.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
         }
 
         // MARK: - Debug options
@@ -503,7 +474,7 @@ extension Settings {
         }
 
         private var clearView: some View {
-            Form {
+            GlassForm {
                 Section {
                     List {
                         ForEach(state.entities, id: \.id) { item in

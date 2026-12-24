@@ -252,6 +252,89 @@ struct GlassNameSheet: View {
     }
 }
 
+/// A page of the settings. The rows stay exactly as they are, each one only gets a tile of its own.
+struct GlassForm<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Form {
+            Group { content() }
+                .listRowBackground(GlassTile())
+                .listRowSeparator(.hidden)
+        }
+        .listRowSpacing(7)
+        .scrollContentBackground(.hidden)
+        .background { GlassPage(kind: .home) }
+        .environment(\.isGlassForm, true)
+    }
+}
+
+/// The surface of one row
+struct GlassTile: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    var body: some View {
+        let theme = AppTheme(palette, colorScheme)
+
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: theme.dark ? [Color(white: 0.27).opacity(0.85), Color(white: 0.2).opacity(0.75)] :
+                        [.white.opacity(0.96), .white.opacity(0.66)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+    }
+}
+
+/// A menu whose value stands in a field with an arrow, the name in front of it
+struct GlassPicker<Name: View, Selection: Hashable, Content: View>: View {
+    @Binding var selection: Selection
+    let label: Name
+    let content: () -> Content
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    init(selection: Binding<Selection>, label: Name, @ViewBuilder content: @escaping () -> Content) {
+        _selection = selection
+        self.label = label
+        self.content = content
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            label
+            Spacer(minLength: 0)
+            Picker(selection: $selection, label: label) { content() }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .tint(AppTheme(palette, colorScheme).insulinText)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.tertiarySystemFill)))
+        }
+    }
+}
+
+extension GlassPicker where Name == Text {
+    init(_ title: LocalizedStringKey, selection: Binding<Selection>, @ViewBuilder content: @escaping () -> Content) {
+        self.init(selection: selection, label: Text(title), content: content)
+    }
+}
+
+private struct GlassFormKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// On the pages with tiles the numbers stand in fields of their own
+    var isGlassForm: Bool {
+        get { self[GlassFormKey.self] }
+        set { self[GlassFormKey.self] = newValue }
+    }
+}
+
 extension View {
     /// A card as a row of a list, so that it can be swiped
     func glassListRow(top: CGFloat = 5, bottom: CGFloat = 5) -> some View {

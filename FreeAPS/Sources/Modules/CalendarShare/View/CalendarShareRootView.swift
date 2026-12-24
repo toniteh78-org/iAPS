@@ -15,11 +15,11 @@ extension CalendarShare {
 
         var body: some View {
             NavigationView {
-                Form {
+                GlassForm {
                     Section {
                         Toggle("Create Events in Calendar", isOn: $state.createCalendarEvents)
                         if state.calendarIDs.isNotEmpty {
-                            Picker("Calendar", selection: $state.currentCalendarID) {
+                            GlassPicker("Calendar", selection: $state.currentCalendarID) {
                                 ForEach(state.calendarIDs, id: \.self) {
                                     Text($0).tag($0)
                                 }

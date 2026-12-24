@@ -17,7 +17,7 @@ extension ContactTrick {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 switch authorization {
                 case .authorized:
                     Section(header: Text("Contacts")) {
@@ -229,12 +229,12 @@ extension ContactTrick {
                     .frame(width: 64, height: 64)
                 }
             }
-            Form {
+            GlassForm {
                 Section {
                     Toggle("Enabled", isOn: $entry.enabled)
                 }
                 Section {
-                    Picker(
+                    GlassPicker(
                         selection: $entry.layout,
                         label: Text("Layout")
                     ) {
@@ -246,7 +246,7 @@ extension ContactTrick {
                 Section {
                     switch entry.layout {
                     case .single:
-                        Picker(
+                        GlassPicker(
                             selection: $entry.primary,
                             label: Text("Primary")
                         ) {
@@ -254,7 +254,7 @@ extension ContactTrick {
                                 Text(v.displayName).tag(v)
                             }
                         }
-                        Picker(
+                        GlassPicker(
                             selection: $entry.top,
                             label: Text("Top")
                         ) {
@@ -262,7 +262,7 @@ extension ContactTrick {
                                 Text(v.displayName).tag(v)
                             }
                         }
-                        Picker(
+                        GlassPicker(
                             selection: $entry.bottom,
                             label: Text("Bottom")
                         ) {
@@ -271,7 +271,7 @@ extension ContactTrick {
                             }
                         }
                     case .split:
-                        Picker(
+                        GlassPicker(
                             selection: $entry.top,
                             label: Text("Top")
                         ) {
@@ -279,7 +279,7 @@ extension ContactTrick {
                                 Text(v.displayName).tag(v)
                             }
                         }
-                        Picker(
+                        GlassPicker(
                             selection: $entry.bottom,
                             label: Text("Bottom")
                         ) {
@@ -291,7 +291,7 @@ extension ContactTrick {
                 }
 
                 Section(header: Text("Ring")) {
-                    Picker(
+                    GlassPicker(
                         selection: $entry.ring1,
                         label: Text("Outer")
                     ) {
@@ -299,7 +299,7 @@ extension ContactTrick {
                             Text(v.displayName).tag(v)
                         }
                     }
-                    Picker(
+                    GlassPicker(
                         selection: $entry.ringWidth,
                         label: Text("Width")
                     ) {
@@ -307,7 +307,7 @@ extension ContactTrick {
                             Text("\(s)").tag(s)
                         }
                     }
-                    Picker(
+                    GlassPicker(
                         selection: $entry.ringGap,
                         label: Text("Gap")
                     ) {
@@ -339,7 +339,7 @@ extension ContactTrick {
                         .pickerStyle(.navigationLink)
                         .labelsHidden()
                     }
-                    Picker(
+                    GlassPicker(
                         selection: $entry.fontSize,
                         label: Text("Size")
                     ) {
@@ -347,7 +347,7 @@ extension ContactTrick {
                             Text("\(s)").tag(s)
                         }
                     }
-                    Picker(
+                    GlassPicker(
                         selection: $entry.secondaryFontSize,
                         label: Text("Secondary size")
                     ) {
@@ -355,7 +355,7 @@ extension ContactTrick {
                             Text("\(s)").tag(s)
                         }
                     }
-                    Picker(
+                    GlassPicker(
                         selection: $entry.fontTracking,
                         label: Text("Tracking")
                     ) {
@@ -364,7 +364,7 @@ extension ContactTrick {
                         }
                     }
                     if entry.isDefaultFont() {
-                        Picker(
+                        GlassPicker(
                             selection: $entry.fontWeight,
                             label: Text("Weight")
                         ) {

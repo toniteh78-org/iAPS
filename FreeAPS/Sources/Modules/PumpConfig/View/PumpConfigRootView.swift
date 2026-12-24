@@ -13,7 +13,7 @@ extension PumpConfig {
 
         var body: some View {
             NavigationView {
-                Form {
+                GlassForm {
                     if let pumpManager = state.deviceManager.pumpManager, pumpManager.isOnboarded {
                         Section(header: Text("Model")) {
                             Button {

@@ -117,7 +117,7 @@ extension Sharing {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 // MARK: Master toggle
 
                 Section {
@@ -186,7 +186,7 @@ extension Sharing {
         private var demographicsSection: some View {
             Section {
                 HStack {
-                    Picker("Sex", selection: $state.sex) {
+                    GlassPicker("Sex", selection: $state.sex) {
                         ForEach(Sex.allCases) { sex in
                             Text(NSLocalizedString(sex.rawValue, comment: "")).tag(sex)
                         }

@@ -49,7 +49,7 @@ extension MainChartConfig {
 
             let iconHeight: CGFloat = 36
 
-            Form {
+            GlassForm {
                 Section {
                     HStack {
                         ZStack {

@@ -124,6 +124,8 @@ struct MainView: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+
+                values
             }
             .foregroundColor(.white)
             .padding(.horizontal, 2)
@@ -164,33 +166,68 @@ struct MainView: View {
 
     /// The place on the right shows what is chosen in the watch settings on the iPhone
     @ViewBuilder private var chosen: some View {
-        switch state.displayOnWatch {
-        case .HR:
-            place(Image(systemName: "heart.fill"), "\(pulse)", WatchColor.low, size: isBigPulse ? 27 : 17)
-                .contentShape(Rectangle())
-                .onLongPressGesture(minimumDuration: 1) { isBigPulse.toggle() }
-        case .BGTarget:
-            if let eventual = eventualText {
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("expected").font(.system(size: 11)).foregroundColor(WatchColor.label)
-                    Text(eventual).font(.system(size: 17, weight: .semibold))
-                }
-                .minimumScaleFactor(0.7)
-            }
-        case .steps:
-            place(Image(systemName: "figure.walk"), "\(steps)", WatchColor.inRange)
-        case .isf:
-            place(Image(systemName: "arrow.up.arrow.down"), state.isf.map { "\($0)" } ?? "-", WatchColor.inRange)
-        case .override:
-            place(Image(systemName: ActionSymbol.profileActive), state.override ?? "-", WatchColor.profile)
+        let value = shown(state.displayOnWatch)
+        let isBig = isBigPulse && state.displayOnWatch == .HR
+
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(value.title).font(.system(size: 11, weight: .medium)).foregroundColor(value.color)
+            Text(value.text).font(.system(size: isBig ? 26 : 17, weight: .bold)).foregroundColor(.white)
+        }
+        .monospacedDigit()
+        .minimumScaleFactor(0.7)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .onLongPressGesture(minimumDuration: 1) {
+            if state.displayOnWatch == .HR { isBigPulse.toggle() } else { toggleOnlyGlucose() }
         }
     }
 
-    private func place(_ image: Image, _ text: String, _ color: Color, size: CGFloat = 17) -> some View {
-        VStack(alignment: .trailing, spacing: 1) {
-            image.font(.system(size: 13, weight: .semibold)).foregroundColor(color)
-            Text(text).font(.system(size: size, weight: .semibold)).minimumScaleFactor(0.6)
+    /// The same word and colour above in the green card and below in the list
+    private func shown(_ kind: AwConfig) -> (title: LocalizedStringKey, text: String, color: Color) {
+        switch kind {
+        case .HR:
+            return ("Heart Rate", pulse > 0 ? "\(pulse)" : "--", WatchColor.lowNumber)
+        case .BGTarget:
+            return ("Expected", eventualText ?? "--", WatchColor.inRangeNumber)
+        case .steps:
+            return ("Steps", "\(steps)", WatchColor.inRangeNumber)
+        case .isf:
+            return ("ISF", state.isf.map { number($0) } ?? "--", WatchColor.inRangeNumber)
+        case .override:
+            return ("Profile", state.override ?? "--", WatchColor.profileNumber)
         }
+    }
+
+    /// All five, below the buttons. They only show something.
+    private var values: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 5) {
+                smallCard(.BGTarget)
+                smallCard(.isf)
+            }
+            HStack(spacing: 5) {
+                smallCard(.HR)
+                smallCard(.steps)
+                smallCard(.override)
+            }
+        }
+    }
+
+    private func smallCard(_ kind: AwConfig) -> some View {
+        let value = shown(kind)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(value.title).font(.system(size: 12, weight: .medium)).foregroundColor(value.color)
+            Text(value.text)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundColor(kind == .BGTarget && state.isGlucoseOld ? WatchColor.old : .white)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+        .watchGlass(15)
+        .accessibilityElement(children: .combine)
     }
 
     /// Opens the screen on which it can be stopped

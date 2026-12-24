@@ -38,7 +38,7 @@ extension NightscoutConfig {
         }
 
         var body: some View {
-            Form {
+            GlassForm {
                 Section {
                     TextField("URL", text: $state.url)
                         .disableAutocorrection(true)
