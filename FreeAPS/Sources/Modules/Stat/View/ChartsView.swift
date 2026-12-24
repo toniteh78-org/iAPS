@@ -9,8 +9,8 @@ struct ChartsView: View {
     @Binding var highLimit: Decimal
     @Binding var lowLimit: Decimal
     @Binding var units: GlucoseUnits
-    /// The bar with low, in range and high stands beside the numbers instead of lying below the chart
-    @Binding var standing: Bool
+    /// On: the bar with low, in range and high lies below the chart. Off: it stands, as in the settings before.
+    @Binding var lying: Bool
 
     private let conversionFactor = 0.0555
 
@@ -22,15 +22,15 @@ struct ChartsView: View {
     var body: some View {
         VStack(spacing: 14) {
             glucoseChart.frame(height: 180)
-            if standing {
+            if lying {
+                lyingBar
+                Rectangle().fill(theme.line).frame(height: 0.7)
+                HStack(alignment: .firstTextBaseline, spacing: 8) { groupedGlucose }
+            } else {
                 HStack(spacing: 18) {
                     standingTIRchart.frame(height: 190)
                     VStack(alignment: .leading, spacing: 16) { groupedGlucose }
                 }
-            } else {
-                lyingBar
-                Rectangle().fill(theme.line).frame(height: 0.7)
-                HStack(alignment: .firstTextBaseline, spacing: 8) { groupedGlucose }
             }
         }
         .padding(16)
@@ -42,7 +42,7 @@ struct ChartsView: View {
         _ highLimit: Binding<Decimal>,
         _ lowLimit: Binding<Decimal>,
         _ units: Binding<GlucoseUnits>,
-        _ standing: Binding<Bool>
+        _ lying: Binding<Bool>
     ) {
         let request = NSFetchRequest<Readings>(entityName: "Readings")
     request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
@@ -53,7 +53,7 @@ struct ChartsView: View {
     _highLimit = highLimit
     _lowLimit = lowLimit
     _units = units
-    _standing = standing
+    _lying = lying
     }
 
     private struct Dot: Identifiable {
@@ -269,7 +269,7 @@ struct ChartsView: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
-        .frame(maxWidth: standing ? nil : .infinity)
+        .frame(maxWidth: lying ? .infinity : nil)
     }
 
     private func tir() -> [(decimal: Decimal, string: String)] {
