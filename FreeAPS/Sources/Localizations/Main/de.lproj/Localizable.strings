@@ -4274,3 +4274,17 @@ Enact a temp Basal or a temp target */
 "until the meal" = "bis zur Mahlzeit";
 "without SMB" = "ohne SMB";
 "without SMB, hours, minutes" = "ohne SMB, Stunden, Minuten";
+
+/* Stop a bolus from the watch */
+"Stopped" = "Gestoppt";
+"Stopping…" = "Wird gestoppt…";
+"the pump has confirmed" = "von der Pumpe bestätigt";
+"NOT stopped" = "NICHT gestoppt";
+"No connection to the phone. Stop it there." = "Keine Verbindung zum Telefon. Stoppe ihn dort.";
+"The pump did not confirm it." = "Die Pumpe hat es nicht bestätigt.";
+"No confirmation" = "Keine Bestätigung";
+"Look at the phone or the pump." = "Sieh am Telefon oder an der Pumpe nach.";
+"Finished" = "Beendet";
+"This bolus is not running any more." = "Dieser Bolus läuft nicht mehr.";
+"The given amount is on the phone." = "Die abgegebene Menge steht am Telefon.";
+"given" = "abgegeben";

@@ -1537,3 +1537,17 @@
 "until the meal" = "до храната";
 "without SMB" = "без SMB";
 "without SMB, hours, minutes" = "без SMB, часове, минути";
+
+/* Stop a bolus from the watch */
+"Stopped" = "Спрян";
+"Stopping…" = "Спирам…";
+"the pump has confirmed" = "помпата потвърди";
+"NOT stopped" = "НЕ е спрян";
+"No connection to the phone. Stop it there." = "Няма връзка с телефона. Спри го оттам.";
+"The pump did not confirm it." = "Помпата не потвърди.";
+"No confirmation" = "Няма потвърждение";
+"Look at the phone or the pump." = "Виж телефона или помпата.";
+"Finished" = "Свърши";
+"This bolus is not running any more." = "Този болус вече не върви.";
+"The given amount is on the phone." = "Колко е дадено, виж на телефона.";
+"given" = "дадени";

@@ -28,7 +28,17 @@ protocol APSManager {
     func roundBolus(amount: Decimal) -> Decimal
     var lastError: CurrentValueSubject<Error?, Never> { get }
     func cancelBolus()
+    /// How the last cancelBolus() ended, as answered by the pump
+    var bolusCancellation: PassthroughSubject<BolusCancellation, Never> { get }
     func enactAnnouncement(_ announcement: Announcement)
+}
+
+enum BolusCancellation {
+    /// Confirmed by the pump. The given units only when the pump tells them.
+    case stopped(delivered: Double?)
+    case failed(String)
+    /// There was no bolus to stop
+    case notRunning
 }
 
 enum APSError: LocalizedError {
@@ -111,6 +121,7 @@ final class BaseAPSManager: APSManager, Injectable {
     let lastError = CurrentValueSubject<Error?, Never>(nil)
     let bolusProgress = CurrentValueSubject<Decimal?, Never>(nil)
     let bolusAmount = CurrentValueSubject<Decimal?, Never>(nil)
+    let bolusCancellation = PassthroughSubject<BolusCancellation, Never>()
 
     var pumpDisplayState: CurrentValueSubject<PumpDisplayState?, Never> {
         deviceDataManager.pumpDisplayState
@@ -490,20 +501,29 @@ final class BaseAPSManager: APSManager, Injectable {
     }
 
     func cancelBolus() {
-        guard let pump = pumpManager, pump.status.pumpStatus.bolusing else { return }
+        guard let pump = pumpManager, pump.status.pumpStatus.bolusing else {
+            bolusCancellation.send(.notRunning)
+            return
+        }
         debug(.apsManager, "Cancel bolus")
+        var delivered: Double?
         pump.cancelBolus().sink { completion in
             if case let .failure(error) = completion {
                 debug(.apsManager, "Bolus cancellation failed with error: \(error.localizedDescription)")
                 self.processError(APSError.pumpError(error))
+                self.bolusCancellation.send(.failed(error.localizedDescription))
             } else {
                 debug(.apsManager, "Bolus cancelled")
+                self.bolusCancellation.send(.stopped(delivered: delivered))
             }
 
             self.bolusReporter?.removeObserver(self)
             self.bolusReporter = nil
             self.bolusProgress.send(nil)
-        } receiveValue: { _ in }
+        } receiveValue: { dose in
+            // The pump counts in its own units, with U200 one of them holds two
+            delivered = dose?.deliveredUnits.map { $0 * self.concentration.concentration }
+        }
             .store(in: &lifetime)
     }
 

@@ -4223,3 +4223,17 @@ Enact a temp Basal or a temp target */
 "until the meal" = "until the meal";
 "without SMB" = "without SMB";
 "without SMB, hours, minutes" = "without SMB, hours, minutes";
+
+/* Stop a bolus from the watch */
+"Stopped" = "Stopped";
+"Stopping…" = "Stopping…";
+"the pump has confirmed" = "the pump has confirmed";
+"NOT stopped" = "NOT stopped";
+"No connection to the phone. Stop it there." = "No connection to the phone. Stop it there.";
+"The pump did not confirm it." = "The pump did not confirm it.";
+"No confirmation" = "No confirmation";
+"Look at the phone or the pump." = "Look at the phone or the pump.";
+"Finished" = "Finished";
+"This bolus is not running any more." = "This bolus is not running any more.";
+"The given amount is on the phone." = "The given amount is on the phone.";
+"given" = "given";

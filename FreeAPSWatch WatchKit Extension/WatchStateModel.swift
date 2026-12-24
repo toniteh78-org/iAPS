@@ -61,6 +61,29 @@ class WatchStateModel: NSObject, ObservableObject {
     }
 
     @Published var isConfirmationBolusViewActive = false
+
+    /// The bolus which the pump is giving, and when it was last heard of
+    @Published var bolus: WatchBolus?
+    private var bolusDate: Date = .distantPast
+    /// The bolus on the screen with the stop button
+    @Published var bolusToStop: WatchBolus?
+    @Published var bolusStop: BolusStop = .ready
+    private var stopAttempt: UUID?
+
+    enum BolusStop: Equatable {
+        case ready
+        case sending
+        /// Confirmed by the pump
+        case stopped(delivered: Double?, amount: Double?)
+        /// The message has not reached the phone: the bolus goes on
+        case noPhone
+        /// The pump or its connection has refused
+        case failed(String)
+        /// Sent, but nothing came back
+        case unknown
+        case finished
+    }
+
     @Published var confirmationSuccess: Bool?
     @Published var lastUpdate: Date = .distantPast
     @Published var timerDate = Date()
@@ -85,6 +108,7 @@ class WatchStateModel: NSObject, ObservableObject {
             // Shown until the phone answers. An old recommendation is never offered.
             var state = saved
             state.bolusRecommended = nil
+            state.bolus = nil
             apply(state)
         }
 
@@ -186,6 +210,100 @@ class WatchStateModel: NSObject, ObservableObject {
         }
     }
 
+    // MARK: The running bolus
+
+    /// Not shown any more when the phone was silent for too long
+    var runningBolus: WatchBolus? {
+        timerDate.timeIntervalSince(bolusDate) < 300 ? bolus : nil
+    }
+
+    func openStop() {
+        guard let bolus = runningBolus else { return }
+        stopAttempt = nil
+        bolusStop = .ready
+        bolusToStop = bolus
+    }
+
+    func closeStop() {
+        // A stop on its way is not taken back, only its answer is not shown
+        stopAttempt = nil
+        bolusToStop = nil
+        bolusStop = .ready
+    }
+
+    func stopBolus() {
+        guard let id = bolusToStop?.id, bolusStop != .sending else { return }
+        WKInterfaceDevice.current().play(.click)
+
+        guard session.activationState == .activated, session.isReachable else {
+            finishStop(.noPhone)
+            return
+        }
+
+        let attempt = UUID()
+        stopAttempt = attempt
+        bolusStop = .sending
+
+        session.sendMessage(["stopBolus": id], replyHandler: { reply in
+            DispatchQueue.main.async {
+                guard self.stopAttempt == attempt else { return }
+                self.finishStop(Self.result(reply))
+            }
+        }) { error in
+            print(error.localizedDescription)
+            let code = (error as? WCError)?.code
+            let isUndelivered = code == .notReachable || code == .deliveryFailed || code == .sessionNotActivated
+            DispatchQueue.main.async {
+                guard self.stopAttempt == attempt else { return }
+                self.finishStop(isUndelivered ? .noPhone : .unknown)
+            }
+        }
+
+        // The phone answers after 25 seconds at the latest
+        DispatchQueue.main.asyncAfter(deadline: .now() + 32) {
+            guard self.stopAttempt == attempt, self.bolusStop == .sending else { return }
+            self.finishStop(.unknown)
+        }
+    }
+
+    private static func result(_ reply: [String: Any]) -> BolusStop {
+        switch reply["stop"] as? String {
+        case "stopped":
+            return .stopped(delivered: reply["delivered"] as? Double, amount: reply["amount"] as? Double)
+        case "failed":
+            return .failed(reply["error"] as? String ?? "")
+        case "finished":
+            return .finished
+        default:
+            return .unknown
+        }
+    }
+
+    private func finishStop(_ result: BolusStop) {
+        if case .stopped = result {
+            WKInterfaceDevice.current().play(.success)
+        } else if result == .finished {
+            WKInterfaceDevice.current().play(.click)
+        } else {
+            WKInterfaceDevice.current().play(.failure)
+        }
+        withAnimation { bolusStop = result }
+    }
+
+    private func bolusChanged(_ bolus: WatchBolus?) {
+        self.bolus = bolus
+        bolusDate = Date()
+        timerDate = Date()
+
+        // Follow it on the open screen, but never go over to another bolus
+        guard let shown = bolusToStop, bolusStop == .ready else { return }
+        if let bolus, bolus.id == shown.id {
+            bolusToStop = bolus
+        } else {
+            bolusStop = .finished
+        }
+    }
+
     func requestState() {
         guard session.activationState == .activated else {
             session.activate()
@@ -256,10 +374,12 @@ class WatchStateModel: NSObject, ObservableObject {
         }
     }
 
-    private func processState(_ state: WatchState) {
+    /// isLive: straight from the phone, and not on its way for a while
+    private func processState(_ state: WatchState, isLive: Bool = true) {
         let isNewGlucose = state.glucoseDate != glucoseDate || full?.glucose != state.glucose
         apply(state)
         lastUpdate = Date()
+        if isLive { bolusChanged(state.bolus) }
 
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.savedKey)
@@ -306,7 +426,11 @@ extension WatchStateModel: WCSessionDelegate {
         requestState()
     }
 
-    func session(_: WCSession, didReceiveMessage _: [String: Any]) {}
+    func session(_: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let data = message["runningBolus"] as? Data else { return }
+        let bolus = data.isEmpty ? nil : try? JSONDecoder().decode(WatchBolus.self, from: data)
+        DispatchQueue.main.async { self.bolusChanged(bolus) }
+    }
 
     func sessionReachabilityDidChange(_ session: WCSession) {
         print("WCSession Reachability: \(session.isReachable)")
@@ -328,12 +452,13 @@ extension WatchStateModel: WCSessionDelegate {
     private func receiveQuietly(_ data: Data) {
         guard var state = try? JSONDecoder().decode(WatchState.self, from: data) else { return }
         state.bolusRecommended = nil
+        state.bolus = nil
         let quiet = state
         DispatchQueue.main.async {
             // It was on its way for a while and must not replace a newer one
             if let new = quiet.glucoseDate, let shown = self.glucoseDate, new <= shown { return }
             let update = self.lastUpdate
-            self.processState(quiet)
+            self.processState(quiet, isLive: false)
             self.lastUpdate = update
         }
     }

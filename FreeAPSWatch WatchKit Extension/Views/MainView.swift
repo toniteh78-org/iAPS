@@ -53,6 +53,12 @@ struct MainView: View {
         .sheet(isPresented: $state.isBolusViewActive) {
             BolusView().environmentObject(state)
         }
+        .sheet(isPresented: Binding(
+            get: { state.bolusToStop != nil },
+            set: { if !$0 { state.closeStop() } }
+        )) {
+            StopBolusView().environmentObject(state)
+        }
         .onReceive(state.timer) { date in
             state.timerDate = date
             state.requestState()
@@ -95,6 +101,7 @@ struct MainView: View {
         ScrollView {
             VStack(spacing: 6) {
                 glucoseCard
+                if let bolus = state.runningBolus { bolusCard(bolus) }
 
                 HStack(spacing: 5) {
                     valueCard("Insulin", number(state.iob), WatchFormat.units, WatchColor.insulin)
@@ -202,6 +209,37 @@ struct MainView: View {
             image.font(.system(size: 13, weight: .semibold)).foregroundColor(color)
             Text(text).font(.system(size: size, weight: .semibold)).minimumScaleFactor(0.6)
         }
+    }
+
+    /// Opens the screen on which it can be stopped
+    private func bolusCard(_ bolus: WatchBolus) -> some View {
+        Button {
+            WKInterfaceDevice.current().play(.click)
+            state.openStop()
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Bolus").font(.system(size: 12, weight: .medium)).foregroundColor(WatchColor.label)
+                    Text(WatchBolusText.givenOfAmount(bolus))
+                        .font(.system(size: 17, weight: .bold))
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.6)
+                    WatchBar(fraction: bolus.progress, color: .white)
+                }
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .frame(width: 40, height: 40)
+                    .watchCapsule(tint: WatchColor.low, strength: 0.85)
+                    .accessibilityLabel(Text("Stop"))
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            .watchGlass(18, tint: WatchColor.insulin, strength: 0.5)
+            .contentShape(RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
     }
 
     private func valueCard(_ title: LocalizedStringKey, _ value: String, _ unit: String, _ color: Color) -> some View {

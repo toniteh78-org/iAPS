@@ -28,6 +28,14 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
     private var faceSent: Date = .distantPast
     private var faceGlucose: Int?
 
+    // The running bolus and the stop from the watch, only used on processQueue
+    private var bolusAmount: Double?
+    private var bolusUpdated: Date = .distantPast
+    private var bolusSent: Date = .distantPast
+    private var ignoreBolusEnd: Date = .distantPast
+    private var stopAttempt: UUID?
+    private var stopReplies: [([String: Any]) -> Void] = []
+
     private var formatter: NumberFormatter {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
@@ -56,6 +64,7 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
         broadcaster.register(EnactedSuggestionObserver.self, observer: self)
         broadcaster.register(PumpBatteryObserver.self, observer: self)
         broadcaster.register(PumpReservoirObserver.self, observer: self)
+        followBolus()
         garmin.stateRequet = { [weak self] () -> Data in
             guard let self = self, let data = try? JSONEncoder().encode(self.state.withoutGlassFields) else {
                 warning(.service, "Cannot encode watch state")
@@ -260,6 +269,118 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
         session.transferCurrentComplicationUserInfo(["state": data])
     }
 
+    // MARK: - The running bolus
+
+    private func followBolus() {
+        apsManager.bolusProgress
+            .receive(on: processQueue)
+            .sink { [weak self] progress in self?.bolusDidProgress(progress) }
+            .store(in: &lifetime)
+
+        apsManager.bolusAmount
+            .dropFirst()
+            .receive(on: processQueue)
+            .sink { [weak self] amount in
+                guard let self, let amount else { return }
+                self.bolusAmount = Double(truncating: amount as NSNumber)
+                guard self.state.bolus != nil else { return }
+                self.state.bolus?.amount = self.bolusAmount ?? 0
+                self.sendBolus()
+            }
+            .store(in: &lifetime)
+
+        apsManager.bolusCancellation
+            .receive(on: processQueue)
+            .sink { [weak self] result in self?.bolusDidStop(result) }
+            .store(in: &lifetime)
+    }
+
+    private func bolusDidProgress(_ progress: Decimal?) {
+        guard let progress else {
+            // While it is being stopped the progress ends before the pump has answered, and after a failed stop
+            // it ends although the bolus goes on.
+            guard state.bolus != nil, stopAttempt == nil, Date() > ignoreBolusEnd else { return }
+            endBolus()
+            return
+        }
+
+        let fraction = min(max(Double(truncating: progress as NSNumber), 0), 1)
+        bolusUpdated = Date()
+        if state.bolus == nil {
+            state.bolus = WatchBolus(id: UUID().uuidString, amount: bolusAmount ?? 0, progress: fraction)
+            sendBolus()
+        } else {
+            state.bolus?.progress = fraction
+            if Date().timeIntervalSince(bolusSent) >= 1 { sendBolus() }
+        }
+    }
+
+    private func endBolus() {
+        state.bolus = nil
+        bolusAmount = nil
+        sendBolus()
+    }
+
+    private func sendBolus() {
+        guard session.activationState == .activated, session.isReachable else { return }
+        bolusSent = Date()
+        // Empty data: no bolus is running
+        let data = state.bolus.flatMap { try? JSONEncoder().encode($0) } ?? Data()
+        session.sendMessage(["runningBolus": data], replyHandler: nil) { error in
+            debug(.service, "Cannot send the bolus to the watch: \(error.localizedDescription)")
+        }
+    }
+
+    /// Stops only the bolus which the watch has shown. The watch is answered when the pump has answered.
+    private func stopBolus(_ id: String, reply: @escaping ([String: Any]) -> Void) {
+        guard state.bolus?.id == id else {
+            reply(["stop": "finished"])
+            return
+        }
+        stopReplies.append(reply)
+        guard stopAttempt == nil else { return } // already on its way to the pump
+
+        let attempt = UUID()
+        stopAttempt = attempt
+        debug(.service, "Stop of the bolus asked by the watch")
+        DispatchQueue.main.async { self.apsManager.cancelBolus() }
+
+        processQueue.asyncAfter(deadline: .now() + 25) {
+            guard self.stopAttempt == attempt else { return }
+            self.stopAttempt = nil
+            self.answerStop(["stop": "unknown"])
+        }
+    }
+
+    private func bolusDidStop(_ result: BolusCancellation) {
+        let amount = state.bolus?.amount ?? 0
+        stopAttempt = nil
+
+        switch result {
+        case let .stopped(delivered):
+            endBolus()
+            var answer: [String: Any] = ["stop": "stopped"]
+            if let delivered, amount > 0 {
+                answer["delivered"] = delivered
+                answer["amount"] = amount
+            }
+            answerStop(answer)
+        case let .failed(error):
+            // The bolus goes on: it keeps its id and can be stopped again
+            ignoreBolusEnd = Date().addingTimeInterval(2)
+            answerStop(["stop": "failed", "error": error])
+        case .notRunning:
+            if state.bolus != nil { endBolus() }
+            answerStop(["stop": "finished"])
+        }
+    }
+
+    private func answerStop(_ answer: [String: Any]) {
+        let replies = stopReplies
+        stopReplies = []
+        replies.forEach { $0(answer) }
+    }
+
     private func getDeltaBG(_ glucose: [GlucoseReading]) -> Decimal? {
         guard let lastGlucose = glucose.first, glucose.count >= 4 else { return nil }
         return Decimal(lastGlucose.glucose + glucose[1].glucose) / 2 -
@@ -274,6 +395,9 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
 
     private func sendState() {
         dispatchPrecondition(condition: .onQueue(processQueue))
+        // Nothing was heard of it for a long time
+        if state.bolus != nil, stopAttempt == nil, Date().timeIntervalSince(bolusUpdated) > 600 { endBolus() }
+
         guard let data = try? JSONEncoder().encode(state) else {
             warning(.service, "Cannot encode watch state")
             return
@@ -544,6 +668,11 @@ extension BaseWatchManager: WCSessionDelegate {
                 }
                 replyHandler(["state": data])
             }
+            return
+        }
+
+        if let bolusID = message["stopBolus"] as? String {
+            processQueue.async { self.stopBolus(bolusID, reply: replyHandler) }
             return
         }
 

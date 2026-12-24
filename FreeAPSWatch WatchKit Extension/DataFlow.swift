@@ -45,6 +45,7 @@ struct WatchState: Codable {
     var battery: Int?
     var cannulaDate: Date?
     var cannulaLimit: TimeInterval?
+    var bolus: WatchBolus?
 
     var withoutGlassFields: WatchState {
         var state = self
@@ -58,6 +59,7 @@ struct WatchState: Codable {
         state.battery = nil
         state.cannulaDate = nil
         state.cannulaLimit = nil
+        state.bolus = nil
         state.overrides = overrides.map {
             var preset = $0
             preset.minutes = nil
@@ -65,6 +67,16 @@ struct WatchState: Codable {
         }
         return state
     }
+}
+
+/// The bolus which the pump is giving right now
+struct WatchBolus: Codable, Equatable {
+    /// Belongs to this one bolus, so that a late "Stop" never stops the next one
+    let id: String
+    /// 0 while it is not known yet
+    var amount: Double
+    /// From 0 to 1
+    var progress: Double
 }
 
 /// One glucose value in mg/dL, the time in seconds since 1970

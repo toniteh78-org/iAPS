@@ -576,6 +576,7 @@
 		7C3D91A2B4E65F8091A2D517 /* GlucoseFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D507 /* GlucoseFace.swift */; };
 		7C3D91A2B4E65F8091A2D518 /* ProfilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D508 /* ProfilesView.swift */; };
 		7C3D91A2B4E65F8091A2D519 /* PumpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D509 /* PumpView.swift */; };
+		7C3D91A2B4E65F8091A2D51C /* StopBolusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50C /* StopBolusView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1316,6 +1317,7 @@
 		7C3D91A2B4E65F8091A2D507 /* GlucoseFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlucoseFace.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D508 /* ProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesView.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D509 /* PumpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PumpView.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D50C /* StopBolusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopBolusView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -2465,6 +2467,7 @@
 				7C3D91A2B4E65F8091A2D507 /* GlucoseFace.swift */,
 				7C3D91A2B4E65F8091A2D508 /* ProfilesView.swift */,
 				7C3D91A2B4E65F8091A2D509 /* PumpView.swift */,
+				7C3D91A2B4E65F8091A2D50C /* StopBolusView.swift */,
 				194297502B815938006B8A0B /* OverridesView.swift */,
 			);
 			path = Views;
@@ -4003,6 +4006,7 @@
 				7C3D91A2B4E65F8091A2D517 /* GlucoseFace.swift in Sources */,
 				7C3D91A2B4E65F8091A2D518 /* ProfilesView.swift in Sources */,
 				7C3D91A2B4E65F8091A2D519 /* PumpView.swift in Sources */,
+				7C3D91A2B4E65F8091A2D51C /* StopBolusView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
