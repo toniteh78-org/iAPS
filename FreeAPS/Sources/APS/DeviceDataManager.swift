@@ -104,6 +104,11 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
 
     private var lifetime = Lifetime()
 
+    /// Keeps iOS from suspending iAPS between a new glucose and the end of its loop
+    private let loopTime = LoopBackgroundTime()
+    /// When a new glucose found the loop still busy. Only used on processQueue.
+    private var missedGlucose: Date?
+
     private let pluginManager = PluginManager()
 
     private var displayGlucoseUnitObservers = WeakSynchronizedSet<DisplayGlucoseUnitObserver>()
@@ -226,6 +231,13 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
             .sink { [weak self] _ in
                 self?.heartbeat(forceRecommendLoop: true)
             }
+            .store(in: &lifetime)
+
+        appCoordinator.isLooping
+            .dropFirst()
+            .filter { !$0 }
+            .receive(on: processQueue)
+            .sink { [weak self] _ in self?.loopEnded() }
             .store(in: &lifetime)
 
         displayGlucosePreference.$unit
@@ -562,6 +574,10 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
     }
 
     private func processReceivedBloodGlucose(bloodGlucose: [BloodGlucose], forceRecommendLoop: Bool) {
+        // Asked for here and not only in loop(): the pump is read before the loop, and when iOS suspends iAPS
+        // there, the loop waits for the next wake-up.
+        loopTime.begin()
+
         // storeNewBloodGlucose runs in queue.async with callback so that we don't block the CGM manager
         bloodGlucoseManager.storeNewBloodGlucose(bloodGlucose: bloodGlucose) { newGlucoseStored in
             if newGlucoseStored || forceRecommendLoop {
@@ -570,15 +586,77 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
                         .deviceManager,
                         "new glucose saved, but the loop is already in progress - skipping pump sync and loop recommendation"
                     )
+                    if newGlucoseStored { self.remindOfMissedGlucose() }
                     return
                 }
                 self.processQueue.safeSync {
-                    self.updatePumpData {
-                        self._recommendsLoop.send(())
-                    }
+                    self.updatePumpAndRecommendLoop()
                 }
+            } else if !self.appCoordinator.isLooping.value {
+                self.loopTime.end()
             }
         }
+    }
+
+    private func updatePumpAndRecommendLoop() {
+        updatePumpData {
+            self._recommendsLoop.send(())
+            // The recommendation may be refused, for example because the last loop was a moment ago
+            self.processQueue.asyncAfter(deadline: .now() + 6) {
+                guard !self.appCoordinator.isLooping.value, self.missedGlucose == nil else { return }
+                self.loopTime.end()
+            }
+        }
+    }
+
+    // MARK: A glucose which came during a loop
+
+    private func remindOfMissedGlucose() {
+        processQueue.async {
+            self.missedGlucose = Date()
+            // The loop has ended in the meantime
+            if !self.appCoordinator.isLooping.value { self.loopEnded() }
+        }
+    }
+
+    private func loopEnded() {
+        guard missedGlucose != nil else {
+            // A moment for what is saved and uploaded after the loop
+            processQueue.asyncAfter(deadline: .now() + 2) {
+                guard !self.appCoordinator.isLooping.value, self.missedGlucose == nil else { return }
+                self.loopTime.end()
+            }
+            return
+        }
+        processQueue.asyncAfter(deadline: .now() + 2) { self.loopForMissedGlucose(attempts: 3) }
+    }
+
+    /// The usual way of a new glucose: read the pump, then recommend a loop. The loop itself decides, as always,
+    /// whether it is too early, and the pump history has the last dose. Nothing is given twice.
+    private func loopForMissedGlucose(attempts: Int) {
+        guard let missed = missedGlucose, !appCoordinator.isLooping.value else { return }
+
+        guard Date().timeIntervalSince(missed) < 5 * 60 else {
+            missedGlucose = nil
+            loopTime.end()
+            return
+        }
+
+        if let pumpManager, pumpManager.status.pumpStatus.bolusing {
+            guard attempts > 1 else {
+                debug(.deviceManager, "Missed glucose: a bolus is running, waiting for the next glucose")
+                missedGlucose = nil
+                loopTime.end()
+                return
+            }
+            processQueue.asyncAfter(deadline: .now() + 8) { self.loopForMissedGlucose(attempts: attempts - 1) }
+            return
+        }
+
+        missedGlucose = nil
+        debug(.deviceManager, "Missed glucose: the loop has ended, starting with the new glucose")
+        loopTime.begin()
+        updatePumpAndRecommendLoop()
     }
 
     private func fetchNewDataFromCgm(_ completion: @escaping (CGMReadingResult) -> Void) {
@@ -1181,5 +1259,31 @@ extension BaseDeviceDataManager {
         displayGlucoseUnitObservers.forEach {
             $0.unitDidChange(to: displayGlucoseUnit)
         }
+    }
+}
+
+/// One background task of iOS which can be asked for again and again. A new one takes the place of the old one.
+private final class LoopBackgroundTime {
+    private let lock = NSLock()
+    private var task: UIBackgroundTaskIdentifier = .invalid
+
+    func begin() {
+        let new = UIApplication.shared.beginBackgroundTask(withName: "New glucose") { [weak self] in
+            debug(.deviceManager, "Background time for the loop has expired")
+            self?.end()
+        }
+        replace(with: new)
+    }
+
+    func end() {
+        replace(with: .invalid)
+    }
+
+    private func replace(with new: UIBackgroundTaskIdentifier) {
+        lock.lock()
+        let old = task
+        task = new
+        lock.unlock()
+        if old != .invalid { UIApplication.shared.endBackgroundTask(old) }
     }
 }
