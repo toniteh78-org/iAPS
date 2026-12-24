@@ -598,13 +598,13 @@ private final class GeometriesBuilder {
         }
 
         var taken: [CGRect] = []
-        // The numbers of the manual boluses come first, they are always shown when there is room
+        // The numbers of the manual boluses get their place first
         let order = marks.indices.filter { !marks[$0].isSMB } + marks.indices.filter { marks[$0].isSMB }
         var result = marks
         for index in order {
             let mark = marks[index]
-            // SMBs only where the hours are wide enough
-            guard !mark.isSMB || (mark.amount >= data.minimumSMB && data.screenHours <= 4),
+            // The setting alone decides which SMBs get a number, at every range of hours
+            guard !mark.isSMB || mark.amount >= data.minimumSMB,
                   let text = GeometriesBuilder.bolusFormatter.string(from: mark.amount as NSNumber)
             else { continue }
 
@@ -621,7 +621,7 @@ private final class GeometriesBuilder {
                     height: height
                 )
             }
-            guard let place = places.first(where: { place in !taken.contains { $0.intersects(place) } }) else { continue }
+            let place = places.first(where: { place in !taken.contains { $0.intersects(place) } }) ?? places[0]
             taken.append(place)
             result[index].text = text
             result[index].textRect = place
