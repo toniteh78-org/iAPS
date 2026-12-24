@@ -456,10 +456,16 @@ struct HomeMealsCard: View {
             if !nutrients.isEmpty {
                 Rectangle().fill(theme.line).frame(height: 0.6)
                 if showsAll {
+                    // Small pictures of a few rows. The whole list as one picture was larger than the screen and
+                    // a few frames were late when it came into view.
                     VStack(spacing: 14) {
-                        ForEach(nutrients) { row($0, theme) }
+                        ForEach(Array(stride(from: 0, to: nutrients.count, by: 4)), id: \.self) { first in
+                            VStack(spacing: 14) {
+                                ForEach(nutrients[first ..< min(first + 4, nutrients.count)]) { row($0, theme) }
+                            }
+                            .finishedPicture(room: 2)
+                        }
                     }
-                    .finishedPicture(room: 2)
                 }
                 Button {
                     withAnimation(.snappy) { showsAll.toggle() }
