@@ -92,6 +92,7 @@ struct FreeAPSSettings: JSON, Equatable {
     var carbsRequiredAlert: Bool = true
     //
     var profilesOrTempTargets: Bool = false
+    var watchButtons: WatchButtons = .both
     var allowBolusShortcut: Bool = false
     var allowedRemoteBolusAmount: Decimal = 0.0
     var eventualBG: Bool = false
@@ -570,6 +571,10 @@ extension FreeAPSSettings: Decodable {
 
         if let profilesOrTempTargets = try? container.decode(Bool.self, forKey: .profilesOrTempTargets) {
             settings.profilesOrTempTargets = profilesOrTempTargets
+        }
+
+        if let watchButtons = try? container.decode(WatchButtons.self, forKey: .watchButtons) {
+            settings.watchButtons = watchButtons
         }
 
         if let allowBolusShortcut = try? container.decode(Bool.self, forKey: .allowBolusShortcut) {

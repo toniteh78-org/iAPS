@@ -43,8 +43,7 @@ struct CarbsView: View {
                 .buttonStyle(.plain)
 
                 Button { save(openBolus: true) } label: {
-                    Image("bolus", bundle: nil)
-                        .renderingMode(.template)
+                    Image(systemName: ActionSymbol.bolus)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 20, height: 20)

@@ -4288,3 +4288,9 @@ Enact a temp Basal or a temp target */
 "This bolus is not running any more." = "Dieser Bolus läuft nicht mehr.";
 "The given amount is on the phone." = "Die abgegebene Menge steht am Telefon.";
 "given" = "abgegeben";
+
+/* Setting for the Apple Watch: which buttons are on its first screen */
+"Buttons on the watch" = "Tasten auf der Uhr";
+
+/* Both buttons, profile and target */
+"Both" = "Beide";

@@ -233,6 +233,13 @@ extension DataTable {
             }
         }
 
+        /// This was entered on the watch
+        private var watchSymbol: some View {
+            Image(systemName: ActionSymbol.watch)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text("Watch"))
+        }
+
         @ViewBuilder private func treatmentView(_ item: Treatment) -> some View {
             VStack {
                 if item.type == .carbs, let meal = filtered(id: item.id) {
@@ -244,6 +251,7 @@ extension DataTable {
                         } else {
                             Text("Meal")
                         }
+                        if item.isFromWatch { watchSymbol }
 
                         Spacer()
 
@@ -351,6 +359,7 @@ extension DataTable {
 
                         Text(item.type.name)
                         Text(item.amountText).foregroundColor(.secondary)
+                        if item.isFromWatch { watchSymbol }
                         Spacer()
                         Text(dateFormatter.string(from: item.date))
                             .moveDisabled(true)
@@ -364,6 +373,7 @@ extension DataTable {
                         }
                         Text((item.isSMB ?? false) ? "SMB" : item.type.name)
                         Text(item.amountText).foregroundColor(.secondary)
+                        if item.isFromWatch { watchSymbol }
 
                         if let duration = item.durationText {
                             Text(duration).foregroundStyle(.secondary)

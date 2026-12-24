@@ -46,6 +46,7 @@ struct WatchState: Codable {
     var cannulaDate: Date?
     var cannulaLimit: TimeInterval?
     var bolus: WatchBolus?
+    var watchButtons: WatchButtons?
 
     var withoutGlassFields: WatchState {
         var state = self
@@ -60,13 +61,31 @@ struct WatchState: Codable {
         state.cannulaDate = nil
         state.cannulaLimit = nil
         state.bolus = nil
+        state.watchButtons = nil
         state.overrides = overrides.map {
             var preset = $0
             preset.minutes = nil
+            preset.percentage = nil
+            preset.target = nil
+            return preset
+        }
+        state.tempTargets = tempTargets.map {
+            var preset = $0
+            preset.minutes = nil
+            preset.value = nil
             return preset
         }
         return state
     }
+}
+
+/// Which buttons are on the first screen of the Apple Watch, next to bolus and food
+enum WatchButtons: String, Codable, CaseIterable, Identifiable {
+    case profile
+    case target
+    case both
+
+    var id: String { rawValue }
 }
 
 /// The bolus which the pump is giving right now
@@ -91,6 +110,8 @@ struct TempTargetWatchPreset: Codable, Identifiable {
     let description: String
     let until: Date?
     var minutes: Int? = nil
+    /// Only the number, in the unit of the user
+    var value: String? = nil
 }
 
 struct OverridePresets_: Codable, Identifiable {
@@ -99,4 +120,7 @@ struct OverridePresets_: Codable, Identifiable {
     let until: Date?
     let description: String
     var minutes: Int? = nil
+    var percentage: Int? = nil
+    /// Only the number, in the unit of the user. Empty when the target stays the same.
+    var target: String? = nil
 }

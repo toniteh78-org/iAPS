@@ -349,7 +349,7 @@ extension Home {
         private var activeRow: AnyView? {
             if let override = fetchedPercent.first, override.enabled {
                 return profileRow(
-                    systemImage: "person.fill",
+                    systemImage: ActionSymbol.profileActive,
                     text: profileText(override),
                     combined: fetchedProfiles.contains { $0.id == override.succeeding } && override.succeeding != nil,
                     color: theme.profile,
@@ -360,7 +360,7 @@ extension Home {
             }
             if let target = state.tempTarget {
                 return profileRow(
-                    systemImage: "target",
+                    systemImage: ActionSymbol.target,
                     text: target.displayNameWithEndTime,
                     combined: false,
                     color: theme.inRange,
@@ -926,7 +926,7 @@ extension Home {
 
         private func carbTabItem() -> some View {
             tab("Meal", color: theme.high) { showAddCarbs(mode: .meal) } symbol: {
-                symbol("fork.knife")
+                symbol(ActionSymbol.food)
                     .overlay(alignment: .topTrailing) { carbRequirementBadge.offset(x: 14, y: -7) }
             }
             .contextMenu {
@@ -962,7 +962,7 @@ extension Home {
                     state.showModal(for: .bolus(waitForSuggestion: state.useCalc, fetch: false))
                 }
             } symbol: {
-                symbol(bolusInProgress ? "syringe.fill" : "syringe")
+                symbol(bolusInProgress ? ActionSymbol.bolusActive : ActionSymbol.bolus)
             }
             .confirmationDialog("Bolus already in Progress", isPresented: $showBolusActiveAlert) {
                 Button("Bolus already in Progress!", role: .destructive) {
@@ -989,7 +989,7 @@ extension Home {
                     state.showModal(for: .overrideProfilesConfig)
                 }
             } symbol: {
-                symbol(isOverride ? "person.fill" : "person")
+                symbol(isOverride ? ActionSymbol.profileActive : ActionSymbol.profile)
             }
             .confirmationDialog("Cancel Profile Override", isPresented: $showCancelAlert) {
                 Button("Cancel Profile Override", role: .destructive) {
@@ -1014,7 +1014,7 @@ extension Home {
                     state.showModal(for: .addTempTarget)
                 }
             } symbol: {
-                symbol("target")
+                symbol(ActionSymbol.target)
             }
             .confirmationDialog("Cancel Temporary Target", isPresented: $showCancelTTAlert) {
                 Button("Cancel Temporary Target", role: .destructive) {

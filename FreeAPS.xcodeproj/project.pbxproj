@@ -10,6 +10,9 @@
 		7C3D91A2B4E65F8091A2D515 /* BolusGlassView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */; };
 		7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */; };
 		7C3D91A2B4E65F8091A2D51A /* GlassForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */; };
+		7C3D91A2B4E65F8091A2D51D /* ActionSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50D /* ActionSymbol.swift */; };
+		7C3D91A2B4E65F8091A2D51E /* ActionSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50D /* ActionSymbol.swift */; };
+		7C3D91A2B4E65F8091A2D51F /* WatchBolusLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50E /* WatchBolusLog.swift */; };
 		7C3D91A2B4E65F8091A2D513 /* HomeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */; };
 		7C3D91A2B4E65F8091A2D512 /* HomeHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */; };
 		7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D501 /* Glass.swift */; };
@@ -650,6 +653,8 @@
 		7C3D91A2B4E65F8091A2D505 /* BolusGlassView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BolusGlassView.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassControls.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassForms.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D50D /* ActionSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionSymbol.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D50E /* WatchBolusLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBolusLog.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCards.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeHeader.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D501 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
@@ -2161,6 +2166,7 @@
 				7C3D91A2B4E65F8091A2D501 /* Glass.swift */,
 				7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */,
 				7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */,
+				7C3D91A2B4E65F8091A2D50D /* ActionSymbol.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -2477,6 +2483,7 @@
 			isa = PBXGroup;
 			children = (
 				38E8754E275556FA00975559 /* WatchManager.swift */,
+				7C3D91A2B4E65F8091A2D50E /* WatchBolusLog.swift */,
 				CE94597D29E9E1EE0047C9C6 /* GarminManager.swift */,
 			);
 			path = WatchManager;
@@ -3665,6 +3672,8 @@
 				7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */,
 				7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */,
 				7C3D91A2B4E65F8091A2D51A /* GlassForms.swift in Sources */,
+				7C3D91A2B4E65F8091A2D51D /* ActionSymbol.swift in Sources */,
+				7C3D91A2B4E65F8091A2D51F /* WatchBolusLog.swift in Sources */,
 				3811DEAC25C9D88300A708ED /* NightscoutManager.swift in Sources */,
 				19A910302A24BF6300C8951B /* StatsView.swift in Sources */,
 				BD7DA9A92AE06E9200601B20 /* BolusCalculatorStateModel.swift in Sources */,
@@ -4003,6 +4012,7 @@
 				38E8755927567CA600975559 /* Decimal+Extensions.swift in Sources */,
 				38E8758027595DC600975559 /* BolusConfirmationView.swift in Sources */,
 				7C3D91A2B4E65F8091A2D516 /* WatchGlass.swift in Sources */,
+				7C3D91A2B4E65F8091A2D51E /* ActionSymbol.swift in Sources */,
 				7C3D91A2B4E65F8091A2D517 /* GlucoseFace.swift in Sources */,
 				7C3D91A2B4E65F8091A2D518 /* ProfilesView.swift in Sources */,
 				7C3D91A2B4E65F8091A2D519 /* PumpView.swift in Sources */,

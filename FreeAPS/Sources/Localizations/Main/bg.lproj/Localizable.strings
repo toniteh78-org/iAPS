@@ -1551,3 +1551,9 @@
 "This bolus is not running any more." = "Този болус вече не върви.";
 "The given amount is on the phone." = "Колко е дадено, виж на телефона.";
 "given" = "дадени";
+
+/* Setting for the Apple Watch: which buttons are on its first screen */
+"Buttons on the watch" = "Бутони на часовника";
+
+/* Both buttons, profile and target */
+"Both" = "И двата";

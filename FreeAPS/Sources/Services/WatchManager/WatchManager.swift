@@ -64,6 +64,7 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
         broadcaster.register(EnactedSuggestionObserver.self, observer: self)
         broadcaster.register(PumpBatteryObserver.self, observer: self)
         broadcaster.register(PumpReservoirObserver.self, observer: self)
+        broadcaster.register(BolusFailureObserver.self, observer: self)
         followBolus()
         garmin.stateRequet = { [weak self] () -> Data in
             guard let self = self, let data = try? JSONEncoder().encode(self.state.withoutGlassFields) else {
@@ -141,7 +142,9 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
                         name: target.displayName,
                         id: target.id,
                         description: self.descriptionForTarget(target),
-                        until: untilDate
+                        until: untilDate,
+                        minutes: Int(truncating: target.duration as NSNumber),
+                        value: self.valueOfTarget(target)
                     )
                 }
 
@@ -165,7 +168,9 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
                             id: preset.id ?? "",
                             until: untilDate,
                             description: self.description(preset),
-                            minutes: preset.indefinite ? 0 : (preset.duration as NSNumber?)?.intValue ?? 0
+                            minutes: preset.indefinite ? 0 : (preset.duration as NSNumber?)?.intValue ?? 0,
+                            percentage: Int(preset.percentage.rounded()),
+                            target: self.valueOfTarget((preset.target ?? 0) as Decimal)
                         )
                     }
                 // Is there an active override but no preset?
@@ -176,7 +181,14 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
                     let date = date_ > Date.now ? date_ : nil
 
                     list.append(
-                        OverridePresets_(name: "custom", id: last.id ?? "", until: date, description: self.description(last))
+                        OverridePresets_(
+                            name: "custom",
+                            id: last.id ?? "",
+                            until: date,
+                            description: self.description(last),
+                            percentage: Int(last.percentage.rounded()),
+                            target: self.valueOfTarget((last.target ?? 0) as Decimal)
+                        )
                     )
                 }
 
@@ -191,6 +203,7 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
             self.state.displayFatAndProteinOnWatch = self.settingsManager.settings.displayFatAndProteinOnWatch
             self.state.confirmBolusFaster = self.settingsManager.settings.confirmBolusFaster
             self.state.profilesOrTempTargets = self.settingsManager.settings.profilesOrTempTargets
+            self.state.watchButtons = self.settingsManager.settings.watchButtons
 
             let eBG = self.eventualBGString()
             self.state.eventualBG = eBG.map { "⇢ " + $0 }
@@ -454,6 +467,24 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
             " for \(targetFormatter.string(from: target.duration as NSNumber)!) min"
 
         return description
+    }
+
+    /// "110" or "80–120"
+    private func valueOfTarget(_ target: TempTarget) -> String {
+        let low = target.targetBottom ?? 0
+        let high = target.targetTop ?? low
+        let isMmol = settingsManager.settings.units == .mmolL
+        let text = { (value: Decimal) in
+            self.targetFormatter.string(from: (isMmol ? value.asMmolL : value) as NSNumber) ?? ""
+        }
+        return low == high ? text(low) : text(low) + "–" + text(high)
+    }
+
+    /// The target of an override. Up to 6 means that it does not change the target.
+    private func valueOfTarget(_ target: Decimal) -> String? {
+        guard target > 6 else { return nil }
+        let value = settingsManager.settings.units == .mmolL ? target.asMmolL : target
+        return glucoseFormatter.string(from: value as NSNumber)
     }
 
     private func eventualBGString() -> String? {
@@ -768,6 +799,7 @@ extension BaseWatchManager: WCSessionDelegate {
         }
 
         if let bolus = message["bolus"] as? Double, bolus > 0 {
+            WatchBolusLog.add(bolus)
             apsManager.enactBolus(amount: bolus, isSMB: false)
             replyHandler(["confirmation": true])
             return
@@ -798,8 +830,13 @@ extension BaseWatchManager:
     CarbsObserver,
     EnactedSuggestionObserver,
     PumpBatteryObserver,
-    PumpReservoirObserver
+    PumpReservoirObserver,
+    BolusFailureObserver
 {
+    func bolusDidFail() {
+        WatchBolusLog.removeFailed()
+    }
+
     func glucoseDidUpdate(_: [BloodGlucose]) {
         configureState()
     }

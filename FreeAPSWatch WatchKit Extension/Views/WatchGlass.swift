@@ -13,6 +13,19 @@ enum WatchColor {
     static let profile = Color(red: 0.75, green: 0.35, blue: 0.95)
     static let cannula = Color(red: 0.39, green: 0.82, blue: 1)
     static let old = Color(white: 0.47)
+
+    // Deep colours, on which white text is easy to read: buttons with an action
+    static let insulinButton = Color(red: 0.08, green: 0.43, blue: 0.92)
+    static let carbsButton = Color(red: 0.87, green: 0.63, blue: 0)
+    static let profileButton = Color(red: 0.62, green: 0.24, blue: 0.86)
+    static let targetButton = Color(red: 0.08, green: 0.63, blue: 0.28)
+    static let pumpButton = Color(red: 0.12, green: 0.47, blue: 0.59)
+
+    // Bright colours for numbers on black
+    static let inRangeNumber = Color(red: 0.24, green: 0.94, blue: 0.48)
+    static let highNumber = Color(red: 1, green: 0.72, blue: 0.2)
+    static let lowNumber = Color(red: 1, green: 0.48, blue: 0.44)
+    static let profileNumber = Color(red: 0.85, green: 0.64, blue: 1)
     static let oldText = Color(red: 1, green: 0.47, blue: 0.43)
     static let label = Color(white: 0.8)
 }

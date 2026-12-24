@@ -46,6 +46,7 @@ class WatchStateModel: NSObject, ObservableObject {
     @Published var useNewCalc = false
     @Published var eventualBG = ""
     @Published var profilesOrTempTargets = true
+    @Published var watchButtons: WatchButtons = .both
     @Published var isConfirmationViewActive = false {
         didSet {
             confirmationTimeout = nil
@@ -409,6 +410,7 @@ class WatchStateModel: NSObject, ObservableObject {
         displayFatAndProteinOnWatch = state.displayFatAndProteinOnWatch ?? false
         confirmBolusFaster = state.confirmBolusFaster ?? false
         profilesOrTempTargets = state.profilesOrTempTargets ?? true
+        watchButtons = state.watchButtons ?? .both
         useNewCalc = state.useNewCalc ?? false
         isf = state.isf
         target = state.target

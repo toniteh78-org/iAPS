@@ -32,7 +32,7 @@ extension WatchConfig {
         @Published var selectedAwConfig: AwConfig = .HR
         @Published var displayFatAndProteinOnWatch = false
         @Published var confirmBolusFaster = false
-        @Published var profilesOrTempTargets = false
+        @Published var watchButtons: WatchButtons = .both
 
         private(set) var preferences = Preferences()
 
@@ -41,7 +41,11 @@ extension WatchConfig {
 
             subscribeSetting(\.displayFatAndProteinOnWatch, on: $displayFatAndProteinOnWatch) { displayFatAndProteinOnWatch = $0 }
             subscribeSetting(\.confirmBolusFaster, on: $confirmBolusFaster) { confirmBolusFaster = $0 }
-            subscribeSetting(\.profilesOrTempTargets, on: $profilesOrTempTargets) { profilesOrTempTargets = $0 }
+            subscribeSetting(\.watchButtons, on: $watchButtons) { watchButtons = $0 }
+            didSet: { [weak self] value in
+                // Garmin still gets the old switch, which knows only one of the two
+                if value != .both { self?.settingsManager.settings.profilesOrTempTargets = value == .target }
+            }
             subscribeSetting(\.displayOnWatch, on: $selectedAwConfig) { selectedAwConfig = $0 }
             didSet: { [weak self] value in
                 // for compatibility with old displayHR

@@ -20,7 +20,7 @@ struct GlucoseFace: View {
 
     private var color: Color {
         guard !isOld else { return WatchColor.old }
-        return WatchCurve.color(state?.glucoseValue, state?.lowLimit, state?.highLimit)
+        return WatchCurve.numberColor(state?.glucoseValue, state?.lowLimit, state?.highLimit)
     }
 
     private var ageText: String {
@@ -32,12 +32,16 @@ struct GlucoseFace: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .center, spacing: 7) {
+            HStack(alignment: .center, spacing: 6) {
                 Text(state?.glucose ?? "--")
-                    .font(.system(size: 34, weight: .bold))
+                    .font(.system(size: 44, weight: .heavy))
                     .monospacedDigit()
                     .foregroundColor(color)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)
+                    // The curve may not take its height, only a long number makes it smaller
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(height: 35)
+                    .layoutPriority(1)
                 if isOld {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(NSLocalizedString("old", comment: "Live activity, the glucose reading is old"))
@@ -47,16 +51,19 @@ struct GlucoseFace: View {
                     .foregroundColor(WatchColor.oldText)
                 } else {
                     Text(state?.trend ?? "")
-                        .font(.system(size: 19, weight: .bold))
+                        .font(.system(size: 23, weight: .heavy))
                         .foregroundColor(color)
+                        .minimumScaleFactor(0.5)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(state?.delta ?? "").font(.system(size: 14, weight: .semibold))
-                        Text(ageText).font(.system(size: 11)).foregroundColor(WatchColor.label)
+                        Text(state?.delta ?? "").font(.system(size: 16, weight: .bold)).foregroundColor(.white)
+                        Text(ageText).font(.system(size: 12, weight: .medium)).foregroundColor(WatchColor.label)
                     }
+                    .minimumScaleFactor(0.7)
                 }
                 Spacer(minLength: 0)
             }
             .lineLimit(1)
+            .frame(height: 37)
 
             WatchCurve(state: state, isOld: isOld)
         }
@@ -76,6 +83,13 @@ struct WatchCurve: View {
         guard let glucose else { return .white }
         if glucose < low ?? 70 { return WatchColor.low }
         return glucose > high ?? 180 ? WatchColor.high : WatchColor.inRange
+    }
+
+    /// The same, brighter, for the number itself
+    static func numberColor(_ glucose: Int?, _ low: Int?, _ high: Int?) -> Color {
+        guard let glucose else { return .white }
+        if glucose < low ?? 70 { return WatchColor.lowNumber }
+        return glucose > high ?? 180 ? WatchColor.highNumber : WatchColor.inRangeNumber
     }
 
     var body: some View {

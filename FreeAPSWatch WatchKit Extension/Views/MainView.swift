@@ -35,7 +35,10 @@ struct MainView: View {
                     ToolbarItem(placement: .topBarLeading) { loopPill }
                 }
                 .navigationDestination(isPresented: $state.isOverridesViewActive) {
-                    ProfilesView().environmentObject(state)
+                    ProfilesView(isTargets: false).environmentObject(state)
+                }
+                .navigationDestination(isPresented: $state.isTempTargetViewActive) {
+                    ProfilesView(isTargets: true).environmentObject(state)
                 }
                 .navigationDestination(isPresented: $isPumpActive) {
                     PumpView().environmentObject(state)
@@ -108,37 +111,16 @@ struct MainView: View {
                     valueCard("Food", number(state.cob), WatchFormat.gram, WatchColor.carbs)
                 }
 
-                HStack(spacing: 5) {
-                    actionButton("Bolus", Image("bolus", bundle: nil), WatchColor.insulin, 0.55) {
-                        state.isBolusViewActive = true
-                    }
-                    actionButton("Food", Image(systemName: "fork.knife"), WatchColor.carbs, 0.42) {
-                        state.isCarbsViewActive = true
-                    }
-                }
-
-                Button {
-                    WKInterfaceDevice.current().play(.click)
-                    state.isOverridesViewActive = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Profile").font(.system(size: 15, weight: .semibold))
-                        activeProfile
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .watchCapsule(tint: WatchColor.profile, strength: 0.5)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
+                actions
 
                 Button {
                     WKInterfaceDevice.current().play(.click)
                     isPumpActive = true
                 } label: {
                     Text("Pump")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 15, weight: .bold))
                         .frame(maxWidth: .infinity, minHeight: 40)
-                        .watchCapsule(tint: WatchColor.cannula, strength: 0.28)
+                        .watchCapsule(tint: WatchColor.pumpButton, strength: 1)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -151,12 +133,12 @@ struct MainView: View {
     private var glucoseCard: some View {
         HStack(spacing: 6) {
             Text(state.glucose)
-                .font(.system(size: 38, weight: .bold))
+                .font(.system(size: 38, weight: .heavy))
                 .monospacedDigit()
                 .minimumScaleFactor(0.6)
-                .foregroundColor(state.isGlucoseOld ? WatchColor.old : .white)
+                .foregroundColor(numberColor)
             VStack(spacing: 0) {
-                Text(state.trend).font(.system(size: 17, weight: .bold))
+                Text(state.trend).font(.system(size: 17, weight: .heavy)).foregroundColor(numberColor)
                 Text(state.delta).font(.system(size: 13, weight: .semibold))
             }
             .foregroundColor(state.isGlucoseOld ? WatchColor.old : .white)
@@ -200,7 +182,7 @@ struct MainView: View {
         case .isf:
             place(Image(systemName: "arrow.up.arrow.down"), state.isf.map { "\($0)" } ?? "-", WatchColor.inRange)
         case .override:
-            place(Image(systemName: "person.fill"), state.override ?? "-", WatchColor.profile)
+            place(Image(systemName: ActionSymbol.profileActive), state.override ?? "-", WatchColor.profile)
         }
     }
 
@@ -257,49 +239,123 @@ struct MainView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func actionButton(
-        _ title: LocalizedStringKey,
-        _ image: Image,
-        _ color: Color,
-        _ strength: Double,
-        action: @escaping () -> Void
-    ) -> some View {
+    // MARK: Actions
+
+    private struct Action: Identifiable {
+        let id: String
+        let title: LocalizedStringKey
+        let symbol: String
+        let color: Color
+        var until: Date?
+        let open: () -> Void
+    }
+
+    private var bolusAndFood: [Action] {
+        [
+            Action(id: "bolus", title: "Bolus", symbol: ActionSymbol.bolus, color: WatchColor.insulinButton) {
+                state.isBolusViewActive = true
+            },
+            Action(id: "food", title: "Food", symbol: ActionSymbol.food, color: WatchColor.carbsButton) {
+                state.isCarbsViewActive = true
+            }
+        ]
+    }
+
+    /// Chosen in the watch settings on the iPhone
+    private var profileAndTarget: [Action] {
+        var list: [Action] = []
+        if state.watchButtons != .target {
+            let until = state.overrides.compactMap(\.until).filter { $0 > Date() }.min()
+            list.append(Action(
+                id: "profile",
+                title: "Profile",
+                symbol: until == nil ? ActionSymbol.profile : ActionSymbol.profileActive,
+                color: WatchColor.profileButton,
+                until: until
+            ) { state.isOverridesViewActive = true })
+        }
+        if state.watchButtons != .profile {
+            list.append(Action(
+                id: "target",
+                title: "Target",
+                symbol: ActionSymbol.target,
+                color: WatchColor.targetButton,
+                until: state.tempTargets.compactMap(\.until).filter { $0 > Date() }.min()
+            ) { state.isTempTargetViewActive = true })
+        }
+        return list
+    }
+
+    /// The words are there only when all of them fit in full size, or else all buttons have only their symbols
+    private var actions: some View {
+        ViewThatFits(in: .horizontal) {
+            actionGrid(wordSize: 15)
+            actionGrid(wordSize: 13.5)
+            actionGrid(wordSize: nil)
+        }
+    }
+
+    private func actionGrid(wordSize: CGFloat?) -> some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 5) { ForEach(bolusAndFood) { actionButton($0, wordSize) } }
+            HStack(spacing: 5) { ForEach(profileAndTarget) { actionButton($0, wordSize) } }
+        }
+    }
+
+    private func actionButton(_ action: Action, _ wordSize: CGFloat?) -> some View {
         Button {
             WKInterfaceDevice.current().play(.click)
-            action()
+            action.open()
         } label: {
-            HStack(spacing: 5) {
-                image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 17, height: 17)
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+            ZStack {
+                // Invisible: makes each button ask for the width of the longest one
+                if let wordSize {
+                    ForEach(bolusAndFood + profileAndTarget) { actionLabel($0, wordSize).hidden() }
+                }
+                actionLabel(action, wordSize)
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 7)
             .frame(maxWidth: .infinity, minHeight: 42)
-            .watchCapsule(tint: color, strength: strength)
+            .watchCapsule(tint: action.color, strength: 1)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(action.title))
+    }
+
+    private func actionLabel(_ action: Action, _ wordSize: CGFloat?) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: action.symbol)
+                .resizable()
+                .scaledToFit()
+                .fontWeight(.semibold)
+                .frame(width: wordSize == nil ? 23 : 17, height: wordSize == nil ? 23 : 17)
+            VStack(spacing: -1) {
+                if let wordSize {
+                    Text(action.title)
+                        .font(.system(size: wordSize, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                if let until = action.until { timeLeft(until) }
+            }
+        }
     }
 
     /// The time left of the active override or temp target
-    @ViewBuilder private var activeProfile: some View {
-        let until = (state.overrides.compactMap(\.until) + state.tempTargets.compactMap(\.until))
-            .filter { $0 > Date() }
-            .min()
-        if let until {
+    private func timeLeft(_ until: Date) -> some View {
+        Group {
             if until > Date().addingTimeInterval(48 * 3600) {
-                Text("> 48h").font(.system(size: 12, weight: .semibold))
+                Text("> 48h")
             } else {
-                Text(until, style: .timer).font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                    .frame(maxWidth: 56)
+                Text(until, style: .timer).monospacedDigit()
             }
         }
+        .font(.system(size: 11, weight: .semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .multilineTextAlignment(.center)
+        .frame(width: 44)
     }
 
     // MARK: Only the number
@@ -307,9 +363,10 @@ struct MainView: View {
     private var onlyGlucose: some View {
         VStack(spacing: 4) {
             Text(state.glucose)
-                .font(.system(size: 72, weight: .bold))
+                .font(.system(size: 72, weight: .heavy))
                 .monospacedDigit()
                 .minimumScaleFactor(0.5)
+                .foregroundColor(numberColor)
             HStack(spacing: 10) {
                 Text(state.trend)
                 Text(state.isGlucoseOld ? glucoseAge : state.delta)
@@ -348,6 +405,11 @@ struct MainView: View {
     private var glucoseColor: Color {
         guard !state.isGlucoseOld else { return Color(white: 0.45) }
         return WatchCurve.color(state.full?.glucoseValue, state.full?.lowLimit, state.full?.highLimit)
+    }
+
+    private var numberColor: Color {
+        guard !state.isGlucoseOld else { return WatchColor.old }
+        return WatchCurve.numberColor(state.full?.glucoseValue, state.full?.lowLimit, state.full?.highLimit)
     }
 
     private var loopText: String {

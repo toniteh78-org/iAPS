@@ -60,7 +60,8 @@ extension DataTable {
                                 creationDate: $0.createdAt,
                                 amount: $0.carbs,
                                 id: id,
-                                note: $0.note
+                                note: $0.note,
+                                isFromWatch: $0.enteredBy == CarbsEntry.watch
                             )
                         } else {
                             return Treatment(
@@ -69,13 +70,21 @@ extension DataTable {
                                 date: $0.actualDate ?? $0.createdAt,
                                 creationDate: $0.createdAt,
                                 amount: $0.carbs,
-                                note: $0.note
+                                note: $0.note,
+                                isFromWatch: $0.enteredBy == CarbsEntry.watch
                             )
                         }
                     }
 
-                let boluses = self.provider.pumpHistory()
-                    .filter { $0.type == .bolus }
+                let bolusEvents = self.provider.pumpHistory().filter { $0.type == .bolus }
+                // Only what was given by hand can come from the watch
+                let byHand = bolusEvents.filter { !($0.isSMB ?? false) && !($0.isExternal ?? false) }
+                let fromWatch = Set(
+                    WatchBolusLog
+                        .matches(byHand.map { (date: $0.timestamp, amount: Double(truncating: ($0.amount ?? 0) as NSNumber)) })
+                        .map { byHand[$0].id }
+                )
+                let boluses = bolusEvents
                     .map {
                         Treatment(
                             units: units,
@@ -85,7 +94,8 @@ extension DataTable {
                             amount: $0.amount,
                             idPumpEvent: $0.id,
                             isSMB: $0.isSMB,
-                            isExternal: $0.isExternal
+                            isExternal: $0.isExternal,
+                            isFromWatch: fromWatch.contains($0.id)
                         )
                     }
 

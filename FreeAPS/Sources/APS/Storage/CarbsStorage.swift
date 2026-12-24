@@ -183,7 +183,7 @@ final class BaseCarbsStorage: CarbsStorage, Injectable {
 
         let eventsManual = recent()
             .filter {
-                ($0.enteredBy == CarbsEntry.manual || $0.enteredBy == CarbsEntry.remote || $0.enteredBy == CarbsEntry.shortcut) &&
+                [CarbsEntry.manual, CarbsEntry.remote, CarbsEntry.shortcut, CarbsEntry.watch].contains($0.enteredBy) &&
                     $0.carbs > 0 }
         let treatments = eventsManual.map {
             NigtscoutTreatment(

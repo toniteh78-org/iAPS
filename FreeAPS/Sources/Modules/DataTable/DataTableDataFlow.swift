@@ -61,6 +61,8 @@ enum DataTable {
         let note: String?
         let isSMB: Bool?
         let isExternal: Bool?
+        /// Entered on the watch, only for the symbol
+        let isFromWatch: Bool
 
         private var numberFormatter: NumberFormatter {
             let formatter = NumberFormatter()
@@ -97,7 +99,8 @@ enum DataTable {
             fpuID: String? = nil,
             note: String? = nil,
             isSMB: Bool? = nil,
-            isExternal: Bool? = nil
+            isExternal: Bool? = nil,
+            isFromWatch: Bool = false
         ) {
             self.units = units
             self.type = type
@@ -113,6 +116,7 @@ enum DataTable {
             self.note = note
             self.isSMB = isSMB
             self.isExternal = isExternal
+            self.isFromWatch = isFromWatch
         }
 
         static func == (lhs: Treatment, rhs: Treatment) -> Bool {
@@ -177,7 +181,8 @@ enum DataTable {
             case .carbs:
                 return .loopYellow
             case .bolus:
-                return Color.insulin
+                // SMBs in the violet of the home chart
+                return isSMB ?? false ? Color(.sRGB, red: 0.686, green: 0.322, blue: 0.871) : Color.insulin
             case .tempBasal:
                 return Color.insulin.opacity(0.4)
             case .resume,
