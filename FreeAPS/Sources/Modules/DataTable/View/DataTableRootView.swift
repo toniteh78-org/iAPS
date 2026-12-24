@@ -85,13 +85,12 @@ extension DataTable {
 
         var body: some View {
             VStack {
-                Picker("Mode", selection: $state.mode) {
-                    ForEach(Mode.allCases.indexed(), id: \.1) { index, item in
-                        Text(item.name).tag(index)
-                    }
-                }
-                .pickerStyle(SegmentedPickerStyle())
-                .padding(.horizontal)
+                GlassSegments(
+                    items: Mode.allCases.map { ($0, $0.name) },
+                    selection: state.mode,
+                    height: 34
+                ) { state.mode = $0 }
+                    .padding(.horizontal)
 
                 Form {
                     switch state.mode {
@@ -100,6 +99,8 @@ extension DataTable {
                     case .glucose: glucoseList
                     }
                 }
+                // Only the choice moves, the long list changes at once
+                .animation(nil, value: state.mode)
             }
             .dynamicTypeSize(...DynamicTypeSize.large)
             .navigationTitle("History")

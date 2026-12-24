@@ -665,7 +665,10 @@ extension Home {
                         HomeActiveCard(kind: .insulin, data: state.iobData, current: state.data.iob)
                     }
 
+                    // Numbers, bars and three glass surfaces: moved as one finished picture
                     insulinCard
+                        .environment(\.flatGlass, false)
+                        .finishedPicture(room: 18)
                     mealsCard
                 }
                 .padding(.horizontal, 16)

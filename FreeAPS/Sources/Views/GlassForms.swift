@@ -52,13 +52,14 @@ struct GlassLine: View {
 
 /// Rows on one glass card
 struct GlassGroup<Content: View>: View {
+    var isFlat = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(spacing: 0) { content() }
             .padding(.horizontal, 15)
             .padding(.vertical, 3)
-            .glassCard(22)
+            .glassCard(22, isFlat: isFlat)
     }
 }
 
@@ -266,6 +267,26 @@ struct GlassForm<Content: View>: View {
         .scrollContentBackground(.hidden)
         .background { GlassPage(kind: .home) }
         .environment(\.isGlassForm, true)
+    }
+}
+
+/// Below the list while a number is typed: the same arrow as in Food and Bolus
+struct GlassKeyboardRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    var body: some View {
+        HStack {
+            Spacer()
+            GlassRound(
+                systemImage: "keyboard.chevron.compact.down",
+                size: 54,
+                color: AppTheme(palette, colorScheme).insulinText
+            ) { UIApplication.shared.endEditing() }
+                .accessibilityLabel(Text("Hide"))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 }
 

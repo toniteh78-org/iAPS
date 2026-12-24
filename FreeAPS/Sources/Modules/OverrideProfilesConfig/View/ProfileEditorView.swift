@@ -79,7 +79,7 @@ extension OverrideProfilesConfig {
                 .scrollDismissesKeyboard(.immediately)
 
                 // Below the list, not over it: every row has to be reachable
-                if !isTyping { buttons }
+                if isTyping { GlassKeyboardRow() } else { buttons }
             }
             .background { GlassPage(kind: .profile) }
             .watchKeyboard($isTyping)
@@ -497,6 +497,8 @@ extension OverrideProfilesConfig {
                 }
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.immediately)
+
+                if isTyping { GlassKeyboardRow() }
             }
             .background { GlassPage(kind: .profile) }
             .watchKeyboard($isTyping)

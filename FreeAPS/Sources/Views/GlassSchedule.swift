@@ -388,23 +388,29 @@ struct ScheduleChart: View {
     let points: [Point]
     let old: Point?
     let selected: Int?
-    let now: Int
+    let now: Int?
     let color: Color
     let text: (Decimal) -> String
+    /// A whole second schedule, dashed: what is valid now, while the points are a proposal
+    var before: [Point] = []
+    /// The points which are different from it
+    var changed: [Int] = []
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appPalette) private var palette
 
+    private var highest: Double {
+        max((points + before).map(\.value).max() ?? 0, old?.value ?? 0) * 1.1
+    }
+
     /// At most four lines above zero
     private var step: Double {
-        let highest = max(points.map(\.value).max() ?? 0, old?.value ?? 0) * 1.1
         let steps: [Double] = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200]
         return steps.first { highest <= $0 * 4 } ?? 500
     }
 
     private var top: Double {
-        let highest = max(points.map(\.value).max() ?? 0, old?.value ?? 0) * 1.1
-        return max((highest / step).rounded(.up), 1) * step
+        max((highest / step).rounded(.up), 1) * step
     }
 
     var body: some View {
@@ -451,13 +457,18 @@ struct ScheduleChart: View {
                 }
 
                 Path { path in
-                    for (index, point) in points.enumerated() {
-                        let from = CGPoint(x: x(point.start), y: y(point.value))
-                        if index == 0 { path.move(to: from) } else { path.addLine(to: from) }
-                        path.addLine(to: CGPoint(x: x(point.end), y: y(point.value)))
+                    for index in changed where points.indices.contains(index) {
+                        let point = points[index]
+                        path.addRect(CGRect(x: x(point.start), y: 6, width: x(point.end) - x(point.start), height: height - 6))
                     }
                 }
-                .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                .fill(color.opacity(0.14))
+
+                steps(before, x, y)
+                    .stroke(theme.secondary, style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
+
+                steps(points, x, y)
+                    .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
 
                 if let old {
                     Path { path in
@@ -467,17 +478,29 @@ struct ScheduleChart: View {
                     .stroke(theme.secondary, style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
                 }
 
-                Path { path in
-                    path.move(to: CGPoint(x: x(now), y: 4))
-                    path.addLine(to: CGPoint(x: x(now), y: height))
+                if let now {
+                    Path { path in
+                        path.move(to: CGPoint(x: x(now), y: 4))
+                        path.addLine(to: CGPoint(x: x(now), y: height))
+                    }
+                    .stroke(theme.label, lineWidth: 1.4)
+                    Circle().fill(theme.label).frame(width: 7, height: 7).position(x: x(now), y: 4)
                 }
-                .stroke(theme.label, lineWidth: 1.4)
-                Circle().fill(theme.label).frame(width: 7, height: 7).position(x: x(now), y: 4)
             }
             .font(.system(size: 12.5))
             .foregroundStyle(theme.secondary)
         }
         .accessibilityHidden(true)
+    }
+
+    private func steps(_ list: [Point], _ x: (Int) -> CGFloat, _ y: (Double) -> CGFloat) -> Path {
+        var path = Path()
+        for (index, point) in list.enumerated() {
+            let from = CGPoint(x: x(point.start), y: y(point.value))
+            if index == 0 { path.move(to: from) } else { path.addLine(to: from) }
+            path.addLine(to: CGPoint(x: x(point.end), y: y(point.value)))
+        }
+        return path
     }
 
     private func rect(_ point: Point, _ x: (Int) -> CGFloat, _ y: (Double) -> CGFloat) -> CGRect {

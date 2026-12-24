@@ -85,7 +85,7 @@ extension AddTempTarget {
                 .glassList()
 
                 // Below the list, not over it: every row has to be reachable
-                if !isTyping { buttons }
+                if isTyping { GlassKeyboardRow() } else { buttons }
             }
             .background { GlassPage(kind: .target) }
             .watchKeyboard($isTyping)

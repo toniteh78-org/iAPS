@@ -84,13 +84,14 @@ private struct DynamicIslandCompactGlucoseView: View {
 
     var body: some View {
         ZStack {
-            HStack(spacing: 1) {
+            HStack(spacing: 0) {
                 Text(context.state.bg)
                     .monospacedDigit()
 
+                // Small and close to the number: the island covers less of the screen below
                 if showsTrend, !context.state.isOld(context.isStale), let direction = context.state.direction {
                     Text(String(direction.prefix(1)))
-                        .scaleEffect(x: 0.85, y: 0.85, anchor: .leading)
+                        .font(.system(size: 13, weight: .bold))
                 }
             }
             .foregroundStyle(context.state.glucoseColor(context.isStale))

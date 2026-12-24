@@ -96,7 +96,7 @@ extension Settings {
             }
             .padding(.horizontal, 15)
             .padding(.vertical, 12)
-            .glassCard(26, tint: state.closedLoop ? theme.inRange : .gray, strength: state.closedLoop ? 0.36 : 0.2)
+            .glassCard(26, tint: state.closedLoop ? theme.inRange : .gray, strength: state.closedLoop ? 0.36 : 0.2, isFlat: true)
         }
 
         private var versionText: String {
@@ -355,7 +355,9 @@ extension Settings {
             let rows = content()
             return VStack(spacing: 7) {
                 GlassCaption(title: title)
-                GlassGroup { rows }
+                // A finished picture as on the home screen, instead of glass which is blended for every frame.
+                // Only here and not for the pages behind the links.
+                GlassGroup(isFlat: true) { rows }
             }
         }
 
@@ -415,7 +417,7 @@ extension Settings {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 15)
                         .frame(minHeight: 34)
-                        .glassCapsule(tint: color ?? theme.insulin, strength: 0.9)
+                        .glassCapsule(tint: color ?? theme.insulin, strength: 0.9, isFlat: true)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

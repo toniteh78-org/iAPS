@@ -7,6 +7,11 @@ extension AutotuneConfig {
         @StateObject var state: StateModel
         @State var replaceAlert = false
 
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.appPalette) private var palette
+
+        private var theme: AppTheme { AppTheme(palette, colorScheme) }
+
         private var isfFormatter: NumberFormatter {
             let formatter = NumberFormatter()
             formatter.numberStyle = .decimal
@@ -36,18 +41,6 @@ extension AutotuneConfig {
             formatter.timeStyle = .short
             return formatter
         }
-
-        private let timeFormatter: DateFormatter = {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "HH:mm:ss"
-            return formatter
-        }()
-
-        private let outputTimeFormatter: DateFormatter = {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "HH:mm"
-            return formatter
-        }()
 
         private func matchingProfileEntry(forSuggestedIndex index: Int) -> BasalProfileEntry? {
             guard let autotune = state.autotune else { return nil }
@@ -158,80 +151,169 @@ extension AutotuneConfig {
             }
         }
 
-        @ViewBuilder private func basalProfileSection(_ autotune: Autotune) -> some View {
-            Section(header: Text("Basal profile")) {
-                Grid {
-                    ForEach(0 ..< autotune.basalProfile.count, id: \.self) { index in
-                        basalProfileRow(for: autotune, index: index)
-                        Divider()
-                    }
+        /// Hours in a row with the same rates. Both rates are rounded as in the texts.
+        private struct BasalPart: Identifiable {
+            let start: Int
+            var end: Int
+            let old: String?
+            let new: String
+            let rate: Decimal
 
-                    GridRow {
-                        Text("Total")
-                            .bold()
-                            .foregroundColor(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        Text(rateFormatter.string(from: state.currentTotal as NSNumber) ?? "0")
-                            .foregroundColor(.secondary)
-                        Text("⇢").foregroundColor(.secondary)
-
-                        let total = autotune.basalProfile.reduce(Decimal(0)) { $0 + $1.rate }
-                        let roundedTotal = roundToNearestBasalStep(total)
-
-                        Text(rateFormatter.string(from: roundedTotal as NSNumber) ?? "0")
-                            .foregroundColor(.primary)
-
-                        Text("U/day").foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+            var id: Int { start }
         }
 
-        @ViewBuilder private func basalProfileRow(for autotune: Autotune, index: Int) -> some View {
-            GridRow {
-                if let date = timeFormatter.date(from: autotune.basalProfile[index].start) {
-                    Text(outputTimeFormatter.string(from: date))
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    Text(autotune.basalProfile[index].start)
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+        private func basalParts(_ autotune: Autotune) -> [BasalPart] {
+            var parts: [BasalPart] = []
+            for index in autotune.basalProfile.indices {
+                let entry = autotune.basalProfile[index]
+                let end = index + 1 < autotune.basalProfile.count ? autotune.basalProfile[index + 1].minutes : 24 * 60
+                var old: String?
+                var rate = entry.rate
 
                 if let current = matchingProfileEntry(forSuggestedIndex: index) {
                     let oldRate = roundToNearestBasalStep(current.rate)
-                    let newRate = roundToNearestBasalStep(autotune.basalProfile[index].rate)
-                    let difference = newRate - oldRate
+                    rate = roundToNearestBasalStep(entry.rate)
                     let tolerance = Decimal(0.0001)
-
-                    if abs(difference) > tolerance {
-                        Text(rateFormatter.string(from: oldRate as NSNumber) ?? "0")
-                            .foregroundColor(.secondary)
-
-                        Text("⇢").foregroundColor(.secondary)
-
-                        Text(rateFormatter.string(from: newRate as NSNumber) ?? "0")
-                            .foregroundColor(.primary)
-                    } else {
-                        Text("")
-                        Text("")
-                        Text(rateFormatter.string(from: newRate as NSNumber) ?? "0")
-                            .foregroundColor(.secondary)
+                    if abs(rate - oldRate) > tolerance {
+                        old = rateFormatter.string(from: oldRate as NSNumber) ?? "0"
                     }
-                } else {
-                    Text("")
-                    Text("")
-                    Text(rateFormatter.string(from: autotune.basalProfile[index].rate as NSNumber) ?? "0")
-                        .foregroundColor(.secondary)
                 }
 
-                Text("U/hr").foregroundColor(.secondary)
+                let new = rateFormatter.string(from: rate as NSNumber) ?? "0"
+                if let last = parts.last, last.old == old, last.new == new, last.end == entry.minutes {
+                    parts[parts.count - 1].end = end
+                } else {
+                    parts.append(BasalPart(start: entry.minutes, end: end, old: old, new: new, rate: rate))
+                }
             }
-            .padding(.vertical, 4)
+            return parts
+        }
+
+        /// The basal which is valid now, for the dashed line
+        private var currentPoints: [ScheduleChart.Point] {
+            state.currentProfile.indices.map { index in
+                let entry = state.currentProfile[index]
+                return ScheduleChart.Point(
+                    start: entry.minutes,
+                    end: index + 1 < state.currentProfile.count ? state.currentProfile[index + 1].minutes : 24 * 60,
+                    value: Double(truncating: roundToNearestBasalStep(entry.rate) as NSNumber)
+                )
+            }
+        }
+
+        private func basalProfileSection(_ autotune: Autotune) -> some View {
+            let parts = basalParts(autotune)
+
+            return Section(header: Text("Basal profile")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ScheduleChart(
+                        points: parts.map {
+                            ScheduleChart.Point(start: $0.start, end: $0.end, value: Double(truncating: $0.rate as NSNumber))
+                        },
+                        old: nil,
+                        selected: nil,
+                        now: nil,
+                        color: theme.insulin,
+                        text: { isfFormatter.string(from: $0 as NSNumber) ?? "" },
+                        before: currentPoints,
+                        changed: parts.indices.filter { parts[$0].old != nil }
+                    )
+                    .frame(height: 158)
+                    legend
+                }
+                .padding(.vertical, 4)
+
+                ForEach(parts) { part in basalRow(part) }
+
+                basalTotal(autotune)
+            }
+        }
+
+        private var legend: some View {
+            HStack(spacing: 14) {
+                HStack(spacing: 6) {
+                    HStack(spacing: 3) {
+                        ForEach(0 ..< 3, id: \.self) { _ in
+                            Capsule().fill(theme.secondary).frame(width: 4, height: 2)
+                        }
+                    }
+                    Text("Now")
+                }
+                HStack(spacing: 6) {
+                    Capsule().fill(theme.insulin).frame(width: 18, height: 3)
+                    Text("Autotune")
+                }
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 3).fill(theme.insulin.opacity(0.35)).frame(width: 18, height: 12)
+                    Text("Changed")
+                }
+            }
+            .font(.system(size: 14))
+            .foregroundStyle(theme.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+        }
+
+        private func basalRow(_ part: BasalPart) -> some View {
+            let isChanged = part.old != nil
+
+            return HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: clock(part.start) + " – " + clock(part.end))
+                    .foregroundStyle(isChanged ? theme.label : theme.secondary)
+                Spacer(minLength: 4)
+                if let old = part.old {
+                    Text(verbatim: old).font(.subheadline).strikethrough().foregroundStyle(theme.secondary)
+                    Text(verbatim: "→").foregroundStyle(theme.secondary)
+                }
+                Text(verbatim: part.new)
+                    .fontWeight(.bold)
+                    .foregroundStyle(isChanged ? theme.insulinText : theme.label)
+                    .layoutPriority(1)
+                Text("U/hr").font(.footnote).foregroundStyle(theme.secondary)
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background {
+                // Over the tile of the row, which it covers completely
+                if isChanged {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(theme.insulin.opacity(theme.dark ? 0.34 : 0.16))
+                }
+            }
+            .listRowInsets(EdgeInsets())
+            .accessibilityElement(children: .combine)
+        }
+
+        private func basalTotal(_ autotune: Autotune) -> some View {
+            let total = autotune.basalProfile.reduce(Decimal(0)) { $0 + $1.rate }
+            let roundedTotal = roundToNearestBasalStep(total)
+
+            return HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Total").bold().foregroundStyle(theme.label)
+                Spacer(minLength: 4)
+                Text(rateFormatter.string(from: state.currentTotal as NSNumber) ?? "0")
+                    .font(.subheadline)
+                    .strikethrough()
+                    .foregroundStyle(theme.secondary)
+                Text(verbatim: "→").foregroundStyle(theme.secondary)
+                Text(rateFormatter.string(from: roundedTotal as NSNumber) ?? "0")
+                    .bold()
+                    .foregroundStyle(theme.label)
+                    .layoutPriority(1)
+                Text("U/day").font(.footnote).foregroundStyle(theme.secondary)
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+        }
+
+        /// 24 hours, midnight at the end of the day is 00:00 too
+        private func clock(_ minutes: Int) -> String {
+            String(format: "%02d:%02d", minutes / 60 % 24, minutes % 60)
         }
 
         private var deleteSection: some View {

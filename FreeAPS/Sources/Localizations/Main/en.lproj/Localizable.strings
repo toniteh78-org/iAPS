@@ -4249,3 +4249,36 @@ Enact a temp Basal or a temp target */
 
 /* Back to the saved value, the value follows */
 "Revert" = "Revert to";
+
+/* Autotune, the hours with another basal rate */
+"Changed" = "Changed";
+
+/* Watch, waits for the phone */
+"Saving the food…" = "Saving the food…";
+
+/* Watch, waits for the phone */
+"Sending…" = "Sending…";
+
+/* Watch, the amount follows */
+"Food saved" = "Food saved";
+
+/* Watch, the amount follows */
+"Bolus sent" = "Bolus sent";
+
+/* Watch, below: Bolus sent 2.0 U */
+"to the pump" = "to the pump";
+
+/* Watch, the name follows */
+"Profile started" = "Profile started";
+
+/* Watch, the name follows */
+"Profile stopped" = "Profile stopped";
+
+/* Watch, the name follows */
+"Target started" = "Target started";
+
+/* Watch, the name follows */
+"Target stopped" = "Target stopped";
+
+/* Watch, no answer from the phone */
+"Look at the phone before you try again." = "Look at the phone before you try again.";

@@ -16,13 +16,15 @@ extension WatchConfig {
                 Section(header: Text("Apple Watch")) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Buttons on the watch")
-                        Picker("Buttons on the watch", selection: $state.watchButtons) {
-                            Text("Profile").tag(WatchButtons.profile)
-                            Text("Target").tag(WatchButtons.target)
-                            Text("Both").tag(WatchButtons.both)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
+                        GlassSegments(
+                            items: [
+                                (WatchButtons.profile, NSLocalizedString("Profile", comment: "")),
+                                (WatchButtons.target, NSLocalizedString("Target", comment: "")),
+                                (WatchButtons.both, NSLocalizedString("Both", comment: ""))
+                            ],
+                            selection: state.watchButtons,
+                            height: 34
+                        ) { state.watchButtons = $0 }
                     }
                     .padding(.vertical, 4)
 

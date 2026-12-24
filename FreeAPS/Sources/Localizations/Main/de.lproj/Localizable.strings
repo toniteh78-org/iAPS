@@ -4300,3 +4300,36 @@ Enact a temp Basal or a temp target */
 
 /* Back to the saved value, the value follows */
 "Revert" = "Zurück auf";
+
+/* Autotune, the hours with another basal rate */
+"Changed" = "Geändert";
+
+/* Watch, waits for the phone */
+"Saving the food…" = "Wird gespeichert…";
+
+/* Watch, waits for the phone */
+"Sending…" = "Wird gesendet…";
+
+/* Watch, the amount follows */
+"Food saved" = "Gespeichert";
+
+/* Watch, the amount follows */
+"Bolus sent" = "Gesendet";
+
+/* Watch, below: Bolus sent 2.0 U */
+"to the pump" = "Bolus an die Pumpe";
+
+/* Watch, the name follows */
+"Profile started" = "Profil gestartet";
+
+/* Watch, the name follows */
+"Profile stopped" = "Profil gestoppt";
+
+/* Watch, the name follows */
+"Target started" = "Ziel gestartet";
+
+/* Watch, the name follows */
+"Target stopped" = "Ziel gestoppt";
+
+/* Watch, no answer from the phone */
+"Look at the phone before you try again." = "Sieh auf dem Telefon nach, bevor du es noch einmal versuchst.";

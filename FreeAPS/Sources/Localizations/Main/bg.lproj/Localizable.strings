@@ -1563,3 +1563,36 @@
 
 /* Back to the saved value, the value follows */
 "Revert" = "Върни";
+
+/* Autotune, the hours with another basal rate */
+"Changed" = "Промяна";
+
+/* Watch, waits for the phone */
+"Saving the food…" = "Записвам…";
+
+/* Watch, waits for the phone */
+"Sending…" = "Изпращам…";
+
+/* Watch, the amount follows */
+"Food saved" = "Записана";
+
+/* Watch, the amount follows */
+"Bolus sent" = "Изпратен";
+
+/* Watch, below: Bolus sent 2.0 U */
+"to the pump" = "болус към помпата";
+
+/* Watch, the name follows */
+"Profile started" = "Пуснат";
+
+/* Watch, the name follows */
+"Profile stopped" = "Спрян";
+
+/* Watch, the name follows */
+"Target started" = "Пусната";
+
+/* Watch, the name follows */
+"Target stopped" = "Спряна";
+
+/* Watch, no answer from the phone */
+"Look at the phone before you try again." = "Виж телефона, преди да опиташ пак.";

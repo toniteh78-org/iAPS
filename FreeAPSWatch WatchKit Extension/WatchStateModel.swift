@@ -54,8 +54,9 @@ class WatchStateModel: NSObject, ObservableObject {
                 confirmationTimeout = Just(())
                     .delay(for: 30, scheduler: DispatchQueue.main)
                     .sink {
+                        // Nobody knows whether it arrived. This stays on the screen until it is closed.
                         WKInterfaceDevice.current().play(.retry)
-                        self.isConfirmationViewActive = false
+                        withAnimation { self.confirmationSuccess = false }
                     }
             }
         }
@@ -86,6 +87,10 @@ class WatchStateModel: NSObject, ObservableObject {
     }
 
     @Published var confirmationSuccess: Bool?
+    /// What has been sent, for the screen with the tick
+    @Published private(set) var confirmationSubject: WatchConfirmation?
+    /// Belongs to one message, so that a late answer never confirms the next one
+    private var confirmationID: UUID?
     @Published var lastUpdate: Date = .distantPast
     @Published var timerDate = Date()
     @Published var pendingBolus: Double?
@@ -137,14 +142,13 @@ class WatchStateModel: NSObject, ObservableObject {
     }
 
     func addMeal(_ carbs: Int, fat: Int, protein: Int, openBolus: Bool) {
-        confirmationSuccess = nil
-        isConfirmationViewActive = true
+        let id = awaitConfirmation(.meal(carbs: carbs, fat: fat, protein: protein))
         isCarbsViewActive = false
         // The recommendation from before the meal is not valid any more
         lastUpdate = .distantPast
         let message: [String: Any] = ["carbs": carbs, "fat": fat, "protein": protein, "openBolus": openBolus]
         session.sendMessage(message, replyHandler: { reply in
-            self.completionHandler(reply)
+            self.completionHandler(reply, id)
             if let ok = reply["confirmation"] as? Bool, ok, openBolus {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     self.isBolusViewActive = true
@@ -153,32 +157,30 @@ class WatchStateModel: NSObject, ObservableObject {
         }) { error in
             print(error.localizedDescription)
             DispatchQueue.main.async {
-                self.confirmation(false)
+                self.confirmation(false, id)
             }
         }
     }
 
     func enactTempTarget(id: String) {
-        confirmationSuccess = nil
-        isConfirmationViewActive = true
+        let message = awaitConfirmation(.target(tempTargets, id: id))
         isTempTargetViewActive = false
         isOverridesViewActive = false
-        session.sendMessage(["tempTarget": id], replyHandler: completionHandler) { error in
+        session.sendMessage(["tempTarget": id], replyHandler: { self.completionHandler($0, message) }) { error in
             print(error.localizedDescription)
             DispatchQueue.main.async {
-                self.confirmation(false)
+                self.confirmation(false, message)
             }
         }
     }
 
     func enactOverride(id: String) {
-        confirmationSuccess = nil
-        isConfirmationViewActive = true
+        let message = awaitConfirmation(.profile(overrides, id: id))
         isOverridesViewActive = false
-        session.sendMessage(["override": id], replyHandler: completionHandler) { error in
+        session.sendMessage(["override": id], replyHandler: { self.completionHandler($0, message) }) { error in
             print(error.localizedDescription)
             DispatchQueue.main.async {
-                self.confirmation(false)
+                self.confirmation(false, message)
             }
         }
     }
@@ -201,12 +203,11 @@ class WatchStateModel: NSObject, ObservableObject {
         guard let amount, amount > 0 else { return }
         isBolusViewActive = false
 
-        confirmationSuccess = nil
-        isConfirmationViewActive = true
-        session.sendMessage(["bolus": amount], replyHandler: completionHandler) { error in
+        let message = awaitConfirmation(.bolus(amount))
+        session.sendMessage(["bolus": amount], replyHandler: { self.completionHandler($0, message) }) { error in
             print(error.localizedDescription)
             DispatchQueue.main.async {
-                self.confirmation(false)
+                self.confirmation(false, message)
             }
         }
     }
@@ -350,28 +351,51 @@ class WatchStateModel: NSObject, ObservableObject {
         server.activeComplications?.forEach { server.reloadTimeline(for: $0) }
     }
 
-    private func completionHandler(_ reply: [String: Any]) {
-        if let ok = reply["confirmation"] as? Bool {
-            DispatchQueue.main.async {
-                self.confirmation(ok)
-            }
-        } else {
-            DispatchQueue.main.async {
-                self.confirmation(false)
-            }
+    private func completionHandler(_ reply: [String: Any], _ id: UUID) {
+        let ok = reply["confirmation"] as? Bool ?? false
+        DispatchQueue.main.async {
+            self.confirmation(ok, id)
         }
     }
 
-    private func confirmation(_ ok: Bool) {
+    /// Opens the screen which waits for the answer of the phone
+    private func awaitConfirmation(_ subject: WatchConfirmation) -> UUID {
+        let id = UUID()
+        confirmationID = id
+        confirmationSubject = subject
+        confirmationSuccess = nil
+        isConfirmationViewActive = true
+        return id
+    }
+
+    private func confirmation(_ ok: Bool, _ id: UUID) {
+        guard confirmationID == id else { return }
+        confirmationTimeout = nil
         WKInterfaceDevice.current().play(ok ? .success : .failure)
         withAnimation {
             confirmationSuccess = ok
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            withAnimation {
-                self.isConfirmationViewActive = false
-            }
+        // Without a confirmation it stays until it is closed by hand
+        guard ok else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            self.closeConfirmation(id)
+        }
+    }
+
+    func closeConfirmation() {
+        guard let id = confirmationID else {
+            isConfirmationViewActive = false
+            return
+        }
+        closeConfirmation(id)
+    }
+
+    private func closeConfirmation(_ id: UUID) {
+        guard confirmationID == id else { return }
+        confirmationID = nil
+        withAnimation {
+            isConfirmationViewActive = false
         }
     }
 

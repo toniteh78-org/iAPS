@@ -228,18 +228,27 @@ struct GlassSurface<S: InsettableShape>: View {
 }
 
 extension View {
-    func glassCard(_ radius: CGFloat = 24, tint: Color? = nil, strength: Double = 0.3) -> some View {
+    func glassCard(_ radius: CGFloat = 24, tint: Color? = nil, strength: Double = 0.3, isFlat: Bool = false) -> some View {
         background {
             GlassSurface(
                 shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
                 tint: tint,
                 strength: strength
             )
+            .flatGlass(isFlat)
         }
     }
 
-    func glassCapsule(tint: Color? = nil, strength: Double = 0.3) -> some View {
-        background { GlassSurface(shape: Capsule(style: .continuous), tint: tint, strength: strength) }
+    func glassCapsule(tint: Color? = nil, strength: Double = 0.3, isFlat: Bool = false) -> some View {
+        background {
+            GlassSurface(shape: Capsule(style: .continuous), tint: tint, strength: strength)
+                .flatGlass(isFlat)
+        }
+    }
+
+    /// Only this surface, while the views on it keep what they have
+    private func flatGlass(_ isFlat: Bool) -> some View {
+        transformEnvironment(\.flatGlass) { if isFlat { $0 = true } }
     }
 }
 
@@ -247,6 +256,7 @@ extension View {
 struct GlassSegments<Value: Hashable>: View {
     let items: [(value: Value, title: String)]
     let selection: Value
+    var height: CGFloat = 28
     let select: (Value) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -267,18 +277,18 @@ struct GlassSegments<Value: Hashable>: View {
                         .foregroundStyle(theme.label)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .frame(maxWidth: .infinity, minHeight: height)
                         .background {
                             if chosen {
                                 Capsule(style: .continuous)
                                     .fill(theme.dark ? Color(108, 108, 126) : .white)
-                                    .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
                                     .matchedGeometryEffect(id: "pill", in: pill)
                             }
                         }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                // Each choice is a button of its own, also in the row of a list
+                .buttonStyle(SegmentStyle())
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
@@ -287,6 +297,19 @@ struct GlassSegments<Value: Hashable>: View {
             Capsule(style: .continuous)
                 .fill(theme.dark ? Color(24, 24, 31).opacity(0.75) : Color(225, 227, 236).opacity(0.6))
         }
+    }
+}
+
+private struct SegmentStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension View {
+    /// Drawn once into one picture, so that a scroll only moves it. For cards with many small parts.
+    func finishedPicture(room: CGFloat = 0) -> some View {
+        padding(room).drawingGroup().padding(-room)
     }
 }
 

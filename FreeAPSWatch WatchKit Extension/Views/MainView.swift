@@ -46,8 +46,11 @@ struct MainView: View {
             }
 
             if state.isConfirmationViewActive {
-                ConfirmationView(success: $state.confirmationSuccess)
-                    .background(Rectangle().fill(.black).ignoresSafeArea())
+                ConfirmationView(
+                    subject: state.confirmationSubject,
+                    success: state.confirmationSuccess,
+                    close: { state.closeConfirmation() }
+                )
             }
         }
         .sheet(isPresented: $state.isCarbsViewActive) {

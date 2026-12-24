@@ -343,6 +343,7 @@ struct HomeMealsCard: View {
                 .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(theme.secondary)
             }
+            .finishedPicture(room: 2)
 
             GlassSegments(
                 items: [
@@ -367,6 +368,7 @@ struct HomeMealsCard: View {
                 )
                 number(whole(meals.averaged(meals.kcal)), "kcal", theme.label, theme)
             }
+            .finishedPicture(room: 2)
 
             if meals.isAveraged {
                 Text("Average per day")
@@ -377,7 +379,10 @@ struct HomeMealsCard: View {
             if !nutrients.isEmpty {
                 Rectangle().fill(theme.line).frame(height: 0.6)
                 if showsAll {
-                    ForEach(nutrients) { row($0, theme) }
+                    VStack(spacing: 14) {
+                        ForEach(nutrients) { row($0, theme) }
+                    }
+                    .finishedPicture(room: 2)
                 }
                 Button {
                     withAnimation(.snappy) { showsAll.toggle() }
