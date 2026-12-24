@@ -134,7 +134,7 @@ extension OverrideProfilesConfig {
                 HStack(spacing: 14) {
                     TimelineView(.everyMinute) { timeline in
                         VStack(alignment: .leading, spacing: 5) {
-                            if let end = end(override), let start = override.date {
+                            if let end = self.end(override), let start = override.date {
                                 GlassBar(
                                     fraction: max(timeline.date.timeIntervalSince(start), 0) / max(
                                         end.timeIntervalSince(start),
