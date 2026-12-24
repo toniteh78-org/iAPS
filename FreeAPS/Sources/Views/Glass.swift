@@ -301,7 +301,7 @@ struct GlassSegments<Value: Hashable>: View {
 }
 
 private struct SegmentStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
