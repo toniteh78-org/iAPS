@@ -1538,6 +1538,12 @@
 "without SMB" = "без SMB";
 "without SMB, hours, minutes" = "без SMB, часове, минути";
 
+/* Profile: what is on the page of the SMBs */
+"switching off, hours, SMB and UAM minutes" = "изключване, часове, SMB и UAM минути";
+
+/* The profile leaves this value alone */
+"stays" = "остава";
+
 /* Stop a bolus from the watch */
 "Stopped" = "Спрян";
 "Stopping…" = "Спирам…";

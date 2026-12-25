@@ -231,7 +231,7 @@ extension OverrideProfilesConfig {
         private var pagesCard: some View {
             GlassGroup {
                 NavigationLink { SMBPage(state: state) } label: {
-                    GlassLinkLabel(title: "SMB", subtitle: "without SMB, hours, minutes", value: smbText)
+                    GlassLinkLabel(title: "SMB", value: smbText, titleColor: theme.profileText, detail: smbDetail)
                 }
                 GlassLine()
                 NavigationLink { PartsPage(state: state) } label: {
@@ -247,6 +247,18 @@ extension OverrideProfilesConfig {
                 }
             }
             .buttonStyle(.plain)
+        }
+
+        /// SMB and UAM in the colours which they have in the chart
+        private var smbDetail: Text {
+            var text = AttributedString(NSLocalizedString("switching off, hours, SMB and UAM minutes", comment: ""))
+            for (name, color) in [("SMB", theme.profileText), ("UAM", theme.uamText)] {
+                if let range = text.range(of: name) {
+                    text[range].foregroundColor = color
+                    text[range].font = .system(size: 12.5, weight: .bold)
+                }
+            }
+            return Text(text)
         }
 
         private var smbText: String {
@@ -420,11 +432,10 @@ extension OverrideProfilesConfig {
             saveOverride.advancedSettings = state.advancedSettings
             saveOverride.endWIthNewCarbs = state.endWIthNewCarbs
             saveOverride.isfAndCr = state.isfAndCr
-            if !state.isfAndCr {
-                saveOverride.isf = state.isf
-                saveOverride.cr = state.cr
-                saveOverride.basal = state.basal
-            }
+            // Always, or a basal which was left out once would stay left out after everything is switched on
+            saveOverride.isf = state.isfAndCr || state.isf
+            saveOverride.cr = state.isfAndCr || state.cr
+            saveOverride.basal = state.isfAndCr || state.basal
 
             if state.smbIsAlwaysOff {
                 saveOverride.smbIsAlwaysOff = true
@@ -559,21 +570,49 @@ extension OverrideProfilesConfig {
         }
     }
 
+    struct CurrentValues {
+        var isf: Decimal?
+        var cr: Decimal?
+        var basal: Decimal?
+    }
+
     struct PartsPage: View {
         @ObservedObject var state: StateModel
 
+        @State private var now = CurrentValues()
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.appPalette) private var palette
+
+        private var theme: AppTheme { AppTheme(palette, colorScheme) }
+        private var factor: Decimal { Decimal(state.percentage.rounded()) / 100 }
+
         var body: some View {
             Page(title: "What is changed") {
+                (Text("Insulin") + Text(verbatim: " \(Int(state.percentage.rounded()))%"))
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(theme.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 15)
                 GlassGroup {
-                    GlassToggleRow(title: "Change ISF and CR and Basal", isOn: $state.isfAndCr)
-                    if !state.isfAndCr {
-                        GlassLine()
-                        GlassToggleRow(title: "Change ISF", isOn: $state.isf)
-                        GlassLine()
-                        GlassToggleRow(title: "Change CR", isOn: $state.cr)
-                        GlassLine()
-                        GlassToggleRow(title: "Change Basal", isOn: $state.basal)
-                    }
+                    GlassToggleRow(
+                        title: "ISF",
+                        detail: detail(now.isf, isOn: state.isfAndCr || state.isf, digits: state.units == .mmolL ? 1 : 0) {
+                            $0 / factor
+                        },
+                        isOn: state.partBinding(\.isf)
+                    )
+                    GlassLine()
+                    GlassToggleRow(
+                        title: "CR",
+                        detail: detail(now.cr, isOn: state.isfAndCr || state.cr, digits: 1) { $0 / factor },
+                        isOn: state.partBinding(\.cr)
+                    )
+                    GlassLine()
+                    GlassToggleRow(
+                        title: "Basal",
+                        detail: detail(now.basal, isOn: state.isfAndCr || state.basal, digits: 2, unit: "U/hr") { $0 * factor },
+                        isOn: state.partBinding(\.basal)
+                    )
                 }
                 GlassGroup {
                     GlassToggleRow(title: "Override Max IOB", isOn: $state.overrideMaxIOB)
@@ -583,6 +622,27 @@ extension OverrideProfilesConfig {
                     }
                 }
             }
+            .onAppear { now = state.currentValues() }
+        }
+
+        /// "60 → 75", or "60 stays" when the profile leaves it alone. Only shown, nothing is calculated with it.
+        private func detail(
+            _ value: Decimal?,
+            isOn: Bool,
+            digits: Int,
+            unit: String? = nil,
+            change: (Decimal) -> Decimal
+        ) -> Text? {
+            guard let value, factor > 0 else { return nil }
+            let number: (Decimal) -> String = { $0.formatted(.number.precision(.fractionLength(0 ... digits))) }
+            let unitText = unit.map { " " + NSLocalizedString($0, comment: "") } ?? ""
+            guard isOn else {
+                return Text(verbatim: number(value) + unitText + " " + NSLocalizedString("stays", comment: "The profile leaves it"))
+            }
+            guard factor != 1 else { return Text(verbatim: number(value) + unitText) }
+            return Text(verbatim: number(value) + " ")
+                + Text(verbatim: "→ " + number(change(value))).bold().foregroundColor(theme.profileText)
+                + Text(verbatim: unitText)
         }
     }
 
@@ -879,7 +939,49 @@ extension OverrideProfilesConfig.StateModel {
             endWIthNewCarbs = false
             if isf, cr, basal { isfAndCr = true }
         }
+        // The calculation of the basal looks only at its own switch, so show the profile as it really works
+        if isfAndCr, !basal {
+            isf = true
+            cr = true
+            isfAndCr = false
+        }
         if !overrideMaxIOB { maxIOB = defaultmaxIOB }
+    }
+
+    /// The switch of ISF, CR or basal. All three together are the old "Change ISF and CR and Basal".
+    func partBinding(_ part: ReferenceWritableKeyPath<OverrideProfilesConfig.StateModel, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { self.isfAndCr || self[keyPath: part] },
+            set: { isOn in
+                if self.isfAndCr {
+                    self.isf = true
+                    self.cr = true
+                    self.basal = true
+                }
+                self[keyPath: part] = isOn
+                self.isfAndCr = self.isf && self.cr && self.basal
+            }
+        )
+    }
+
+    /// ISF, CR and basal which are set for this time of the day, only to show them
+    func currentValues() -> OverrideProfilesConfig.CurrentValues {
+        let calendar = Calendar.current
+        let date = Date()
+        let minutes = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        let storage = provider.storage!
+        var values = OverrideProfilesConfig.CurrentValues()
+
+        if let saved = storage.retrieve(OpenAPS.Settings.insulinSensitivities, as: InsulinSensitivities.self),
+           let isf = saved.sensitivities.last(where: { $0.offset <= minutes })?.sensitivity
+        {
+            values.isf = saved.units == units ? isf : units == .mmolL ? isf.asMmolL : isf.asMgdL
+        }
+        values.cr = storage.retrieve(OpenAPS.Settings.carbRatios, as: CarbRatios.self)?
+            .schedule.last(where: { $0.offset <= minutes })?.ratio
+        values.basal = storage.retrieve(OpenAPS.Settings.basalProfile, as: [BasalProfileEntry].self)?
+            .last(where: { $0.minutes <= minutes })?.rate
+        return values
     }
 
     /// Switches "More options" on when one of them is changed

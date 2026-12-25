@@ -402,6 +402,9 @@ extension OverrideProfilesConfig {
             state.smbIsAlwaysOff = false
             state.start = 0
             state.end = 23
+            state.isf = true
+            state.cr = true
+            state.basal = true
             state.savedSettings(edit: false, identifier: nil)
             state.prepareMoreOptions()
             presetToEdit = nil

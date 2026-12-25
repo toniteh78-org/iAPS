@@ -74,6 +74,7 @@ struct AppTheme {
     var ratio: Color { dark ? Color(90, 210, 230) : Color(20, 125, 145) }
     var zt: Color { original ? Color("ZT") : dark ? Color(125, 105, 245) : Color(104, 84, 230) }
     var uam: Color { original ? Color("UAM") : Color(255, 112, 67) }
+    var uamText: Color { dark ? Color(255, 145, 110) : Color(204, 80, 36) }
     var settings: Color { dark ? Color(165, 165, 178) : Color(110, 110, 118) }
     var bar: Color { dark ? Color(26, 26, 33) : Color(249, 249, 252) }
 

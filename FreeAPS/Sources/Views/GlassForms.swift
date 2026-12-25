@@ -66,6 +66,8 @@ struct GlassGroup<Content: View>: View {
 struct GlassToggleRow: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
+    /// A line with its own colours in place of the subtitle
+    var detail: Text?
     @Binding var isOn: Bool
 
     @Environment(\.colorScheme) private var colorScheme
@@ -79,6 +81,9 @@ struct GlassToggleRow: View {
                 Text(title).font(.system(size: 16.5, weight: .medium)).foregroundStyle(theme.label)
                 if let subtitle {
                     Text(subtitle).font(.system(size: 12.5)).foregroundStyle(theme.secondary)
+                }
+                if let detail {
+                    detail.font(.system(size: 14.5)).foregroundStyle(theme.secondary).monospacedDigit()
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -150,6 +155,9 @@ struct GlassLinkLabel: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
     var value: String?
+    var titleColor: Color?
+    /// A line with its own colours in place of the subtitle
+    var detail: Text?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appPalette) private var palette
@@ -159,9 +167,15 @@ struct GlassLinkLabel: View {
 
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 16.5, weight: .medium)).foregroundStyle(theme.label)
+                Text(title)
+                    .font(.system(size: 16.5, weight: titleColor == nil ? .medium : .bold))
+                    .foregroundStyle(titleColor ?? theme.label)
                 if let subtitle {
                     Text(subtitle).font(.system(size: 12.5)).foregroundStyle(theme.secondary)
+                }
+                if let detail {
+                    detail.font(.system(size: 12.5)).foregroundStyle(theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .multilineTextAlignment(.leading)

@@ -72,6 +72,18 @@ extension View {
         }
     }
 
+    /// The look of the glass, but drawn once. For a button which moves with the page: real glass there is
+    /// drawn again for every frame of the scrolling.
+    func rptStillGlass(_ t: RptThemeKind) -> some View {
+        let light = t == .light
+        return background {
+            Capsule()
+                .fill(light ? Color(red: 0.961, green: 0.957, blue: 0.965) : Color.white.opacity(0.11))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(light ? 0.9 : 0.16), lineWidth: 0.7))
+                .shadow(color: .black.opacity(light ? 0.12 : 0.3), radius: 14, y: 5)
+        }
+    }
+
     func rptCard(_ t: RptThemeKind) -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(t.card))
@@ -443,7 +455,7 @@ struct RptRootView: View {
             .padding(.horizontal, 15)
             .padding(.vertical, 9)
             .contentShape(Capsule())
-            .rptGlass()
+            .rptStillGlass(t)
         }
         .buttonStyle(.plain)
     }

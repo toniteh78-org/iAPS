@@ -4275,6 +4275,12 @@ Enact a temp Basal or a temp target */
 "without SMB" = "ohne SMB";
 "without SMB, hours, minutes" = "ohne SMB, Stunden, Minuten";
 
+/* Profile: what is on the page of the SMBs */
+"switching off, hours, SMB and UAM minutes" = "ausschalten, Stunden, SMB- und UAM-Minuten";
+
+/* The profile leaves this value alone */
+"stays" = "bleibt";
+
 /* Stop a bolus from the watch */
 "Stopped" = "Gestoppt";
 "Stopping…" = "Wird gestoppt…";

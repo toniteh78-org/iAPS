@@ -48,7 +48,6 @@ struct CalculatedGeometries {
     let fullGlucoseWidth: CGFloat
     let firstHourPosition: CGFloat
     let currentTimeX: CGFloat
-    let showsTwoHours: Bool
 
     let bolusFont: Font
     let peaksFont: Font
@@ -333,7 +332,6 @@ private final class GeometriesBuilder {
             fullGlucoseWidth: fullGlucoseWidth,
             firstHourPosition: firstHourPosition,
             currentTimeX: currentTimeX,
-            showsTwoHours: showsTwoHours,
 
             bolusFont: bolusFont,
             peaksFont: peaksFont
@@ -1019,12 +1017,9 @@ private final class GeometriesBuilder {
         fullSize.width * CGFloat(data.hours) / CGFloat(min(max(data.screenHours, 2), 24))
     }
 
-    private var showsTwoHours: Bool { data.screenHours <= 2 }
-
     private func calculateAdditionalWidth() -> CGFloat {
-        let width = calculateForecastWidth()
-        // With 2 hours there is always room for "now" in the middle
-        return showsTwoHours ? max(width, fullSize.width / 2) : width
+        // There is always room for "now" in the middle
+        max(calculateForecastWidth(), fullSize.width / 2)
     }
 
     private func calculateForecastWidth() -> CGFloat {
