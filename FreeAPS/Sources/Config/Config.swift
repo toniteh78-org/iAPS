@@ -7,4 +7,10 @@ enum Config {
     static let loopIntervalFiveMinutes = 270.seconds.timeInterval // 4.5 minutes
     static let loopIntervalOneMinute = 50.seconds.timeInterval
     static let eхpirationInterval = 10.minutes.timeInterval
+    /// Second try after a broken conversation with the pump: how long after the failure, in seconds
+    static let retryDelays: [TimeInterval] = [5, 30]
+    /// A try which comes later than this was held up by iOS and is not done any more
+    static let retryTolerance: TimeInterval = 15
+    /// After this time a try which never ended does not hold up the loop any longer
+    static let retryLimit = 6.minutes.timeInterval
 }

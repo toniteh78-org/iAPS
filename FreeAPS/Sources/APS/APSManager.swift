@@ -112,6 +112,15 @@ final class BaseAPSManager: APSManager, Injectable {
 
     private var backGroundTaskID: UIBackgroundTaskIdentifier?
 
+    /// The loop which gets a second try, see "Second try" below
+    @SyncAccess private var pumpRetry: PumpRetry? = nil
+    /// Set while a second try is talking to the pump
+    @SyncAccess private var pumpRetryStarted: Date? = nil
+    /// The temp basal of the last loop is set, only its SMB can be missing
+    @SyncAccess private var isTempBasalDone = false
+    /// When something else than the loop has last given or changed insulin
+    @SyncAccess private var otherDeliveryDate: Date = .distantPast
+
     private var pumpManager: PumpManagerUI? { deviceDataManager.pumpManager }
 
     @Persisted(key: "isManualTempBasal") var isManualTempBasal: Bool = false
@@ -229,6 +238,15 @@ final class BaseAPSManager: APSManager, Injectable {
             return
         }
 
+        if let started = pumpRetryStarted {
+            guard Date().timeIntervalSince(started) >= Config.retryLimit else {
+                warning(.apsManager, "Pump retry already in progress. Skip recommendation.")
+                return
+            }
+            pumpRetryStarted = nil
+        }
+        cancelPumpRetry("a new loop starts")
+
         // start background time extension
         backGroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Loop starting") { [self] in
             guard let backgroundTask = backGroundTaskID else { return }
@@ -315,6 +333,7 @@ final class BaseAPSManager: APSManager, Injectable {
 //            }
             processError(apsError)
             loopStats(loopStatRecord: loopStatRecord, error: apsError)
+            planPumpRetry(after: apsError, loopStart: loopStatRecord.start)
         } else {
             debug(.apsManager, "Loop succeeded")
             lastLoopDate = Date()
@@ -474,6 +493,7 @@ final class BaseAPSManager: APSManager, Injectable {
 
         let roundedAmout = pump.roundToSupportedBolusVolume(units: amount / concentration.concentration)
         let standardInsulinAmount = pump.roundToSupportedBolusVolume(units: amount)
+        otherDeliveryDate = Date()
 
         debug(.apsManager, "Enact bolus \(roundedAmout), manual \(!isSMB)")
 
@@ -506,6 +526,7 @@ final class BaseAPSManager: APSManager, Injectable {
             return
         }
         debug(.apsManager, "Cancel bolus")
+        otherDeliveryDate = Date()
         var delivered: Double?
         pump.cancelBolus().sink { completion in
             if case let .failure(error) = completion {
@@ -545,6 +566,7 @@ final class BaseAPSManager: APSManager, Injectable {
         let rate = duration > 0 ? min(rate, maxBasal) : rate
 
         debug(.apsManager, "Enact temp basal \(rate) - \(duration)")
+        otherDeliveryDate = Date()
 
         let concentration = self.concentration
         let deviceRate = pump.roundToSupportedBasalRate(unitsPerHour: rate / concentration.concentration)
@@ -602,6 +624,7 @@ final class BaseAPSManager: APSManager, Injectable {
         }
 
         debug(.apsManager, "Start enact announcement: \(action)")
+        otherDeliveryDate = Date()
 
         let insulinConcentration = concentration
 
@@ -798,7 +821,9 @@ final class BaseAPSManager: APSManager, Injectable {
         }
     }
 
-    private func enactSuggested() -> AnyPublisher<Void, Error> {
+    private func enactSuggested(onlyBolus: Bool = false) -> AnyPublisher<Void, Error> {
+        isTempBasalDone = onlyBolus
+
         guard let suggested = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self) else {
             return Fail(error: APSError.apsError(message: "Suggestion not found")).eraseToAnyPublisher()
         }
@@ -874,7 +899,134 @@ final class BaseAPSManager: APSManager, Injectable {
             .eraseToAnyPublisher()
         }.eraseToAnyPublisher()
 
-        return basalPublisher.flatMap { bolusPublisher }.eraseToAnyPublisher()
+        guard !onlyBolus else { return bolusPublisher }
+
+        return basalPublisher
+            .handleEvents(receiveOutput: { [weak self] _ in self?.isTempBasalDone = true })
+            .flatMap { bolusPublisher }
+            .eraseToAnyPublisher()
+    }
+
+    // MARK: - Second try
+
+    /// The Dana sometimes stops answering in the middle of a conversation and mostly recovers after some seconds.
+    /// The same recommendation is then sent again instead of waiting five minutes for the next loop.
+    /// Nothing is calculated again. A bolus is never sent again when the pump may have got it.
+    private struct PumpRetry {
+        let id = UUID()
+        let loopStart: Date
+        let deliverAt: Date
+        let onlyBolus: Bool
+        let attempt: Int
+        let failedAt: Date
+        let time: BackgroundTime
+
+        var delay: TimeInterval { Config.retryDelays[attempt] }
+    }
+
+    private func planPumpRetry(after error: Error, loopStart: Date, attempt: Int = 0) {
+        guard settings.closedLoop, attempt < Config.retryDelays.count,
+              case let .pumpError(pumpError)? = error as? APSError,
+              let failure = PumpFailure(pumpError),
+              let deliverAt = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self)?.deliverAt
+        else { return }
+
+        let onlyBolus = isTempBasalDone
+        guard failure == .notSent || !onlyBolus else {
+            debug(.apsManager, "Pump retry: none, the pump may have got the bolus")
+            return
+        }
+
+        let retry = PumpRetry(
+            loopStart: loopStart,
+            deliverAt: deliverAt,
+            onlyBolus: onlyBolus,
+            attempt: attempt,
+            failedAt: Date(),
+            time: BackgroundTime(name: "Pump retry") { [weak self] in
+                self?.cancelPumpRetry("no more time in the background")
+            }
+        )
+        pumpRetry = retry
+        debug(
+            .apsManager,
+            "Pump retry \(attempt + 1): \(onlyBolus ? "SMB" : "temp basal") again in \(Int(retry.delay)) s, \(failure)"
+        )
+
+        processQueue.asyncAfter(deadline: .now() + retry.delay) { [weak self] in
+            self?.runPumpRetry(retry)
+        }
+    }
+
+    private func runPumpRetry(_ retry: PumpRetry) {
+        guard pumpRetry?.id == retry.id else { return }
+
+        if let reason = reasonAgainst(retry) {
+            cancelPumpRetry(reason)
+            return
+        }
+
+        pumpRetryStarted = Date()
+        debug(.apsManager, "Pump retry \(retry.attempt + 1): starting")
+
+        enactSuggested(onlyBolus: retry.onlyBolus)
+            .sink { [weak self] completion in
+                defer { retry.time.end() }
+                guard let self = self, self.pumpRetry?.id == retry.id else { return }
+                self.pumpRetryStarted = nil
+                self.pumpRetry = nil
+                let seconds = Int(Date().timeIntervalSince(retry.failedAt))
+
+                switch completion {
+                case .finished:
+                    debug(.apsManager, "Pump retry \(retry.attempt + 1): succeeded \(seconds) s after the failure")
+                    self.lastLoopDate = Date()
+                    self.lastError.send(nil)
+                    self.markLoopAsSucceeded(start: retry.loopStart)
+                    self.reportEnacted(received: true)
+                case let .failure(error):
+                    warning(
+                        .apsManager,
+                        "Pump retry \(retry.attempt + 1): failed after \(seconds) s: \(error.localizedDescription)"
+                    )
+                    self.planPumpRetry(after: error, loopStart: retry.loopStart, attempt: retry.attempt + 1)
+                }
+            } receiveValue: {}
+            .store(in: &lifetime)
+    }
+
+    /// Everything which must still be as it was when the loop failed
+    private func reasonAgainst(_ retry: PumpRetry) -> String? {
+        if Date().timeIntervalSince(retry.failedAt) > retry.delay + Config.retryTolerance { return "iAPS was asleep" }
+        if !settings.closedLoop { return "the loop is open" }
+        if appCoordinator.isLooping.value || lastStartLoopDate > retry.loopStart { return "a new loop has started" }
+        if otherDeliveryDate > retry.loopStart { return "insulin was changed by hand" }
+        if activeBolusView() { return "the bolus view is open" }
+        if let error = verifyStatus() { return error.localizedDescription }
+        let suggested = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self)
+        if suggested?.deliverAt != retry.deliverAt { return "there is a new recommendation" }
+        return nil
+    }
+
+    private func cancelPumpRetry(_ reason: String) {
+        // One which already talks to the pump ends by itself
+        guard let retry = pumpRetry, pumpRetryStarted == nil else { return }
+        pumpRetry = nil
+        debug(.apsManager, "Pump retry \(retry.attempt + 1): not done, \(reason)")
+        retry.time.end()
+    }
+
+    private func markLoopAsSucceeded(start: Date) {
+        coredataContext.performAndWait {
+            let request = LoopStatRecord.fetchRequest() as NSFetchRequest<LoopStatRecord>
+            request.predicate = NSPredicate(format: "start == %@", start as NSDate)
+            request.fetchLimit = 1
+            guard let record = try? self.coredataContext.fetch(request).first else { return }
+            record.loopStatus = "Success"
+            record.error = nil
+            record.end = Date()
+            try? self.coredataContext.save()
+        }
     }
 
     private func reportEnacted(received: Bool) {
