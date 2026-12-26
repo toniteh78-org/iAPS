@@ -41,6 +41,26 @@ final class PumpCounter {
         var isUsedByAlgorithm = false
     }
 
+    /// What the pump has counted on one day, for the report. Never deleted and never used for a dose.
+    struct Day: Codable {
+        /// As they stand on the screen of the pump
+        var units: Double
+        /// Standard units in one unit of the pump
+        var concentration: Double
+        /// Not exactly from midnight to midnight
+        var isApproximate = false
+        /// The pump has started its next day, nothing is added any more
+        var isClosed = false
+    }
+
+    private struct DayStore: Codable {
+        var days: [String: Day] = [:]
+        /// The day the pump is counting now
+        var open: String?
+        /// Units of that day that the counter does not hold, after it was reset in the middle of a day
+        var base = 0.0
+    }
+
     typealias Insulin = (bolus: Decimal, basal: Decimal, hours: Double)
 
     private let lock = NSRecursiveLock()
@@ -48,12 +68,22 @@ final class PumpCounter {
     private var store = Store()
     private let file: URL?
     private var newest: Insulin?
+    private var dayStore = DayStore()
+    private let dayFile: URL?
 
     private init() {
+        // Beside the archive of the report
+        dayFile = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("ReportArchive", isDirectory: true).appendingPathComponent("pumpDays.json")
         file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("pumpCounter.json")
         if let file, let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Store.self, from: data) {
             store = saved
+        }
+        if let dayFile, let data = try? Data(contentsOf: dayFile),
+           let saved = try? JSONDecoder().decode(DayStore.self, from: data)
+        {
+            dayStore = saved
         }
     }
 
@@ -89,11 +119,13 @@ final class PumpCounter {
         guard let last = store.last, store.pump == pump, reading.date > last.date else {
             // Out of order, unless the clock of the phone was set back
             if let last = store.last, reading.date <= last.date, last.date.timeIntervalSince(reading.date) < 3600 { return }
+            count(reading, after: store.last, isOtherPump: store.pump != pump, concentration: concentration)
             startNew(reading, pump: pump, concentration: concentration)
             save()
             return
         }
 
+        count(reading, after: last, isOtherPump: false, concentration: concentration)
         let units = Self.given(from: last, to: reading)
         if units > 0 {
             store.parts.append(Part(start: last.date, end: reading.date, units: units * concentration))
@@ -149,6 +181,132 @@ final class PumpCounter {
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    // MARK: Days
+
+    /// The same name for a day in every time zone
+    static func key(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// All days, by their key
+    var days: [String: Day] {
+        lock.lock()
+        defer { lock.unlock() }
+        return dayStore.days
+    }
+
+    /// Keeps the total of the day as the pump shows it. The day of the pump counts: when its clock is late, the last
+    /// minutes still belong to the day before.
+    private func count(_ reading: Reading, after last: Reading?, isOtherPump: Bool, concentration: Double) {
+        let today = Self.key(reading.date)
+        guard let last, let open = dayStore.open, var day = dayStore.days[open] else {
+            takeOverTotals(before: today, concentration: concentration)
+            begin(today, reading, concentration: concentration, isApproximate: false)
+            return
+        }
+        // The clock of the phone was set back
+        guard today >= open else { return }
+
+        if isOtherPump {
+            // Its counter also holds what was given somewhere else
+            day.isApproximate = true
+            if today == open {
+                dayStore.base = day.units - reading.units
+                dayStore.days[open] = day
+                saveDays()
+            } else {
+                day.isClosed = true
+                dayStore.days[open] = day
+                begin(today, reading, concentration: concentration, isApproximate: true, base: -reading.units)
+            }
+            return
+        }
+
+        let hours = reading.date.timeIntervalSince(last.date) / 3600
+        var fallen: Double?
+        if let before = last.reservoir, let after = reading.reservoir, before >= after { fallen = before - after }
+
+        let isReset = reading.units < last.units - 0.001
+        // Not yet midnight for the clock of the pump
+        let isLate = hours < 1 && (fallen.map { abs($0 - (reading.units - last.units)) <= 0.15 } ?? false)
+        if !isReset, today == open || isLate {
+            day.units = dayStore.base + reading.units
+            dayStore.days[open] = day
+            saveDays()
+            return
+        }
+
+        // What was given after the last reading and before the reset, only known from the reservoir. More than a day's
+        // worth in the gap would be a change of the reservoir.
+        var rest: Double?
+        if let fallen, fallen - reading.units >= -0.15, fallen - reading.units <= 10 + hours * 10 {
+            rest = max(fallen - reading.units, 0)
+        }
+        let start = Calendar.current.startOfDay(for: reading.date)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
+
+        // The clock of the pump may also be early
+        let next = today > open ? today : (tomorrow.timeIntervalSince(reading.date) < 3600 ? Self.key(tomorrow) : open)
+        if next == open {
+            // Reset in the middle of a day
+            dayStore.base += last.units + (rest ?? 0)
+            day.units = dayStore.base + reading.units
+            if rest == nil { day.isApproximate = true }
+            dayStore.days[open] = day
+            saveDays()
+            return
+        }
+
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: start).map { Self.key($0) }
+        if next != today || yesterday == open {
+            day.units += rest ?? 0
+            if rest == nil, hours > 0.2 { day.isApproximate = true }
+        } else {
+            // Out of reach for more than a day, the end of that day is not known
+            day.isApproximate = true
+        }
+        day.isClosed = true
+        dayStore.days[open] = day
+        begin(next, reading, concentration: concentration, isApproximate: false)
+    }
+
+    private func begin(
+        _ key: String, _ reading: Reading, concentration: Double, isApproximate: Bool, base: Double = 0
+    ) {
+        dayStore.open = key
+        dayStore.base = base
+        dayStore.days[key] = Day(
+            units: base + reading.units, concentration: concentration, isApproximate: isApproximate
+        )
+        saveDays()
+    }
+
+    /// Once: the days before this file existed. The first sum of 24 hours after midnight stands for the day before.
+    private func takeOverTotals(before today: String, concentration: Double) {
+        guard dayStore.days.isEmpty, concentration > 0 else { return }
+        let calendar = Calendar.current
+        for total in store.totals.sorted(by: { $0.date < $1.date }) {
+            let midnight = calendar.startOfDay(for: total.date)
+            guard total.date.timeIntervalSince(midnight) < 2 * 3600,
+                  let before = calendar.date(byAdding: .day, value: -1, to: midnight)
+            else { continue }
+            let key = Self.key(before)
+            guard key < today, dayStore.days[key] == nil else { continue }
+            dayStore.days[key] = Day(
+                units: total.units / concentration, concentration: concentration, isApproximate: true, isClosed: true
+            )
+        }
+    }
+
+    private func saveDays() {
+        guard let dayFile, let data = try? JSONEncoder().encode(dayStore) else { return }
+        try? FileManager.default.createDirectory(
+            at: dayFile.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try? data.write(to: dayFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private func units(from start: Date, to end: Date) -> Double {

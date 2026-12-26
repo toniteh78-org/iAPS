@@ -458,7 +458,7 @@ struct RptOverviewTab: View {
     @ViewBuilder private func card(_ c: RptCard, _ f: RptFacts, _ a: RptAverage) -> some View {
         switch c {
         case .range: RptRangeCard(a: a, l: l, t: t)
-        case .insulin: RptInsulinCard(a: a, daily: daily, l: l, t: t)
+        case .insulin: RptInsulinCard(prefs: prefs, model: model, range: range, days: f.days, a: a, daily: daily)
         case .food: RptFoodCard(a: a, daily: daily, context: f.context, l: l, t: t)
         case .trend:
             NavigationLink { RptTrendView(prefs: prefs, model: model, range: range) } label: {
@@ -534,10 +534,15 @@ struct RptRangeCard: View {
 }
 
 struct RptInsulinCard: View {
+    @ObservedObject var prefs: RptPrefs
+    @ObservedObject var model: RptModel
+    let range: RptRange
+    let days: [RptDay]
     let a: RptAverage
     let daily: String
-    let l: RptLang
-    let t: RptThemeKind
+
+    private var l: RptLang { prefs.lang }
+    private var t: RptThemeKind { prefs.theme }
 
     private var parts: [(String, Double, Color)] {
         var out = [
@@ -566,8 +571,320 @@ struct RptInsulinCard: View {
                         color: p.2, title: p.0, value: RptFmt.num(p.1, 1, l) + " U", extra: "\(percent[i])%", strong: true, t: t
                     )
                 }
+                pumpRow
             } else { RptEmptyLine(l: l, t: t) }
         }
+    }
+
+    // MARK: Against the pump
+
+    @ViewBuilder private var pumpRow: some View {
+        if range.period == .day {
+            if let day = days.first, let row = RptPumpRow(day) {
+                let title = day.pump?.isClosed ?? false
+                    ? l.t("По помпата", "Laut Pumpe", "By the pump")
+                    : l.t("По помпата досега", "Laut Pumpe bisher", "By the pump so far")
+                pumpLine(
+                    title, value: RptText.pump(row.pump, row.isApproximate, l) + " U",
+                    note: RptText.pumpScreen(row, l) + RptText.pumpDifference(row.difference, l), link: false
+                )
+            }
+        } else {
+            let compare = RptPumpCompare(days)
+            if !compare.rows.isEmpty {
+                NavigationLink { RptPumpCompareView(prefs: prefs, model: model, range: range) } label: {
+                    pumpLine(
+                        RptText.pumpDays(compare, l),
+                        value: RptText.pump(compare.averagePump, compare.isApproximate, l) + " U",
+                        note: RptText.pumpSameDays(compare, l), link: true
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func pumpLine(_ title: String, value: String, note: String, link: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Rectangle().fill(t.line).frame(height: 0.7).padding(.bottom, 7)
+            HStack(spacing: 8) {
+                Text(title).foregroundColor(t.label)
+                Spacer(minLength: 8)
+                Text(value).foregroundColor(t.label).monospacedDigit()
+                if link {
+                    Image(systemName: "chevron.right").font(.system(size: 12.5, weight: .semibold)).foregroundColor(t.secondary)
+                }
+            }
+            .font(.system(size: 14.5, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            Text(note).font(.system(size: 12.5)).foregroundColor(t.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// The insulin of the report beside the counter of the pump, day by day or by weeks. Display only.
+struct RptPumpCompareView: View {
+    @ObservedObject var prefs: RptPrefs
+    @ObservedObject var model: RptModel
+    let range: RptRange
+    @State private var openWeeks: Set<Date> = []
+
+    private var l: RptLang { prefs.lang }
+    private var t: RptThemeKind { prefs.theme }
+
+    var body: some View {
+        let compare = RptPumpCompare(model.list(range.first, range.last))
+        ScrollView {
+            VStack(spacing: 12) {
+                Text(RptFmt.range(range.first, range.last, l)).font(.system(size: 14.5)).foregroundColor(t.secondary)
+                if compare.rows.isEmpty {
+                    RptMessage(text: RptText.noData(l), t: t)
+                } else {
+                    summary(compare)
+                    // A month is always shown day by day
+                    if range.dayCount > 31 { weekList(compare) } else { dayList(compare) }
+                    notes(compare)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .navigationTitle(l.t("Сравнение с помпата", "Vergleich mit der Pumpe", "Against the pump"))
+        .navigationBarTitleDisplayMode(.inline)
+        .rptScreen(t)
+        .task(id: range.first) { await model.ensure(from: range.first) }
+    }
+
+    // MARK: Sums
+
+    private func summary(_ c: RptPumpCompare) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top) {
+                big(RptFacts.signed(c.difference, 1, l) + " U", l.t("обща разлика", "Differenz gesamt", "total difference"))
+                big(RptFacts.signed(c.percent, 1, l) + "%", l.t("от инсулина", "vom Insulin", "of the insulin"))
+            }
+            .padding(.bottom, 12)
+            line(l.t("Отчет, общо", "Bericht, gesamt", "Report, total"), RptFmt.num(c.report, 1, l) + " U")
+            line(l.t("Помпа, общо", "Pumpe, gesamt", "Pump, total"), RptText.pump(c.pump, c.isApproximate, l) + " U")
+            line(
+                l.t("Средно разминаване на ден", "Mittlere Abweichung pro Tag", "Average gap per day"),
+                RptFmt.num(c.averageDistance, 1, l) + " U"
+            )
+            if let day = c.farthest, day.difference != 0 {
+                line(
+                    l.t("Най-голямо, ", "Größte, ", "Largest, ") + date(day.date),
+                    RptFacts.signed(day.difference, 1, l) + " U", day.isFar ? t.amber : t.label
+                )
+            }
+            line(
+                l.t("Дни с число от помпата", "Tage mit Wert der Pumpe", "Days with a value of the pump"),
+                "\(c.rows.count) " + l.t("от", "von", "of") + " \(c.days.count)"
+            )
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 15)
+        .padding(.bottom, 7)
+        .rptCard(t)
+    }
+
+    private func big(_ value: String, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.system(size: 27, weight: .bold)).foregroundColor(t.label)
+            Text(title).font(.system(size: 12.5)).foregroundColor(t.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line(_ title: String, _ value: String, _ color: Color? = nil) -> some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(t.line).frame(height: 0.7)
+            HStack(spacing: 8) {
+                Text(title).foregroundColor(t.label)
+                Spacer(minLength: 8)
+                Text(value).fontWeight(.semibold).foregroundColor(color ?? t.label).monospacedDigit()
+            }
+            .font(.system(size: 14.5))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.vertical, 8)
+        }
+    }
+
+    // MARK: Lists
+
+    private func dayList(_ c: RptPumpCompare) -> some View {
+        VStack(spacing: 0) {
+            header(l.t("Ден", "Tag", "Day"))
+            ForEach(Array(c.known.reversed())) { dayRow($0) }
+        }
+        .padding(.vertical, 4)
+        .rptCard(t)
+    }
+
+    private func weekList(_ c: RptPumpCompare) -> some View {
+        VStack(spacing: 0) {
+            header(l.t("Седмица", "Woche", "Week"))
+            ForEach(c.weeks) { week in
+                let isOpen = openWeeks.contains(week.id)
+                Button {
+                    if isOpen { openWeeks.remove(week.id) } else { openWeeks.insert(week.id) }
+                } label: { weekRow(week.compare) }
+                    .buttonStyle(.plain)
+                if isOpen {
+                    ForEach(Array(week.compare.days.reversed())) { dayRow($0).background(Color.gray.opacity(0.07)) }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .rptCard(t)
+    }
+
+    private func header(_ title: String) -> some View {
+        columns(minHeight: 30, line: false) {
+            Text(title)
+        } report: {
+            Text(l.t("Отчет", "Bericht", "Report"))
+        } pump: {
+            Text(l.t("Помпа", "Pumpe", "Pump"))
+        } difference: {
+            Text(l.t("Разлика", "Differenz", "Difference"))
+        }
+        .font(.system(size: 12.5))
+        .foregroundColor(t.secondary)
+    }
+
+    @ViewBuilder private func dayRow(_ day: RptDay) -> some View {
+        let isClosed = day.pump?.isClosed ?? false
+        if isClosed, let row = RptPumpRow(day) {
+            columns {
+                name(day)
+            } report: {
+                Text(RptFmt.num(row.report, 1, l)).foregroundColor(t.label)
+            } pump: {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(RptText.pump(row.pump, row.isApproximate, l)).foregroundColor(t.label)
+                    if RptText.showsScreen(row) {
+                        Text(RptFmt.num(row.screen, 1, l) + " " + l.t("на екрана", "am Display", "on screen"))
+                            .font(.system(size: 11)).foregroundColor(t.secondary)
+                    }
+                }
+            } difference: {
+                Text(RptFacts.signed(row.difference, 1, l)).fontWeight(.bold).foregroundColor(row.isFar ? t.amber : t.label)
+            }
+        } else {
+            VStack(spacing: 0) {
+                Rectangle().fill(t.line).frame(height: 0.7)
+                HStack(spacing: 8) {
+                    name(day)
+                    Spacer(minLength: 8)
+                    Text(missing(day)).font(.system(size: 13.5)).foregroundColor(t.secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+            }
+        }
+    }
+
+    private func missing(_ day: RptDay) -> String {
+        if Calendar.current.isDateInToday(day.date) { return l.t("денят още тече", "Tag läuft noch", "day still running") }
+        return l.t("няма данни от помпата", "keine Daten der Pumpe", "no data of the pump")
+    }
+
+    @ViewBuilder private func weekRow(_ c: RptPumpCompare) -> some View {
+        let first = c.days.first?.date ?? range.first
+        let last = c.days.last?.date ?? first
+        let title = Text(RptFmt.range(first, last, l, short: true)).font(.system(size: 14, weight: .semibold))
+            .foregroundColor(t.label)
+        if c.rows.isEmpty {
+            columns { title } report: { Text("-") } pump: { Text("-") } difference: { Text("-") }
+                .foregroundColor(t.secondary)
+        } else {
+            columns { title } report: {
+                Text(RptFmt.num(c.averageReport, 1, l)).foregroundColor(t.label)
+            } pump: {
+                Text(RptText.pump(c.averagePump, c.isApproximate, l)).foregroundColor(t.label)
+            } difference: {
+                Text(RptFacts.signed(c.averageDifference, 1, l)).fontWeight(.bold)
+                    .foregroundColor(c.rows.contains { $0.isFar } ? t.amber : t.label)
+            }
+        }
+    }
+
+    private func name(_ day: RptDay) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(date(day.date)).font(.system(size: 15, weight: .semibold)).foregroundColor(t.label)
+            Text(weekday(day.date)).font(.system(size: 12.5)).foregroundColor(t.secondary)
+        }
+    }
+
+    private func date(_ d: Date) -> String { RptFmt.range(d, d, l, short: true) }
+
+    private func weekday(_ d: Date) -> String {
+        let name = RptFmt.weekday(d, l)
+        return l == .bg ? name.lowercased() : name
+    }
+
+    private func columns<A: View, B: View, C: View, D: View>(
+        minHeight: CGFloat = 44, line: Bool = true,
+        @ViewBuilder _ name: () -> A, @ViewBuilder report: () -> B,
+        @ViewBuilder pump: () -> C, @ViewBuilder difference: () -> D
+    ) -> some View {
+        VStack(spacing: 0) {
+            if line { Rectangle().fill(t.line).frame(height: 0.7) }
+            HStack(spacing: 4) {
+                name().frame(width: 100, alignment: .leading)
+                report().frame(maxWidth: .infinity, alignment: .trailing)
+                pump().frame(maxWidth: .infinity, alignment: .trailing)
+                difference().frame(width: 68, alignment: .trailing)
+            }
+            .font(.system(size: 15))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 16)
+            .frame(minHeight: minHeight)
+        }
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Notes
+
+    private func notes(_ c: RptPumpCompare) -> some View {
+        var lines = [l.t(
+            "Минус значи, че Отчет показва по-малко от помпата. Оранжево е разлика над 3%.",
+            "Minus heißt, der Bericht zeigt weniger als die Pumpe. Orange ist eine Differenz über 3%.",
+            "Minus means that the report shows less than the pump. Orange is a difference of more than 3%."
+        )]
+        if range.dayCount > 31 {
+            lines.append(l.t(
+                "Числата за седмица са средно на ден. Натисни седмица и виждаш дните ѝ.",
+                "Die Werte einer Woche sind Mittel pro Tag. Woche antippen zeigt ihre Tage.",
+                "The values of a week are averages per day. Tap a week to see its days."
+            ))
+        }
+        if c.isApproximate {
+            lines.append(l.t(
+                "≈ значи, че числото на помпата не е точно от полунощ до полунощ.",
+                "≈ heißt, der Wert der Pumpe gilt nicht genau von Mitternacht bis Mitternacht.",
+                "≈ means that the value of the pump is not exactly from midnight to midnight."
+            ))
+        }
+        if c.hasPen {
+            lines.append(l.t(
+                "Инсулинът от писалка не влиза в сравнението.", "Insulin aus dem Pen zählt hier nicht mit.",
+                "Insulin from a pen is not part of the comparison."
+            ))
+        }
+        return Text(lines.joined(separator: " ")).font(.system(size: 12.5)).foregroundColor(t.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
     }
 }
 
@@ -1483,6 +1800,45 @@ struct RptSetView: View {
 // MARK: - Texts
 
 extension RptText {
+    // MARK: Against the pump
+
+    static func pump(_ units: Double, _ isApproximate: Bool, _ l: RptLang) -> String {
+        (isApproximate ? "≈" : "") + RptFmt.num(units, 1, l)
+    }
+
+    /// With U200 the pump shows half of the real units
+    static func showsScreen(_ row: RptPumpRow) -> Bool { abs(row.screen - row.pump) > 0.1 }
+
+    static func pumpScreen(_ row: RptPumpRow, _ l: RptLang) -> String {
+        guard showsScreen(row) else { return "" }
+        let value = RptFmt.num(row.screen, 1, l)
+        return l.t("На екрана ѝ пише \(value) U. ", "Auf ihrem Display steht \(value) U. ", "Its screen shows \(value) U. ")
+    }
+
+    static func pumpDifference(_ difference: Double, _ l: RptLang) -> String {
+        let value = RptFmt.num(abs(difference), 1, l)
+        if difference == 0 { return l.t("Отчет показва същото", "Der Bericht zeigt dasselbe", "The report shows the same") }
+        return difference < 0
+            ? l.t("Отчет е с \(value) U по-малко", "Der Bericht liegt \(value) U darunter", "The report is \(value) U lower")
+            : l.t("Отчет е с \(value) U повече", "Der Bericht liegt \(value) U darüber", "The report is \(value) U higher")
+    }
+
+    static func pumpDays(_ c: RptPumpCompare, _ l: RptLang) -> String {
+        let title = l.t("По помпата", "Laut Pumpe", "By the pump")
+        if c.rows.count == c.days.count { return title }
+        return title + ", \(c.rows.count) " + l.t("от", "von", "of") + " \(c.days.count) " + l.t("дни", "Tagen", "days")
+    }
+
+    static func pumpSameDays(_ c: RptPumpCompare, _ l: RptLang) -> String {
+        let all = RptFmt.num(c.averageReport, 1, l)
+        let value = RptFmt.num(abs(c.averageDifference), 1, l)
+        let start = l.t("За същите дни Отчет е \(all) U, ", "An diesen Tagen zeigt der Bericht \(all) U, ", "On these days the report shows \(all) U, ")
+        if c.averageDifference == 0 { return start + l.t("същото", "dasselbe", "the same") }
+        return start + (c.averageDifference < 0
+            ? l.t("с \(value) U по-малко", "\(value) U weniger", "\(value) U less")
+            : l.t("с \(value) U повече", "\(value) U mehr", "\(value) U more"))
+    }
+
     static func manual(_ l: RptLang) -> String { l.t("Ръчни болуси", "Manuelle Boli", "Manual boluses") }
     static func automatic(_ l: RptLang) -> String { l.t("Автоматични (SMB)", "Automatisch (SMB)", "Automatic (SMB)") }
     static func bolusesAndSet(_ l: RptLang) -> String { l.t("Болуси и сет", "Boli und Katheter", "Boluses and set") }

@@ -367,6 +367,15 @@ struct RptStat {
 
 // MARK: - One day
 
+struct RptPumpDay {
+    /// In the units of the report
+    let units: Double
+    /// As the pump shows it on its screen
+    let screen: Double
+    let isApproximate: Bool
+    let isClosed: Bool
+}
+
 struct RptDay: Identifiable {
     let date: Date
     var glucose: [RptGlucose] = []
@@ -387,6 +396,8 @@ struct RptDay: Identifiable {
     var loopSeconds = 0.0
     var pauses: [RptPause] = []
     var stat = RptStat()
+    /// What the pump itself has counted, nil when it is not known
+    var pump: RptPumpDay?
 
     var id: Date { date }
     var end: Date { Calendar.current.date(byAdding: .day, value: 1, to: date) ?? date.addingTimeInterval(86400) }
@@ -526,6 +537,86 @@ struct RptAverage {
             }
         }
     }
+}
+
+// MARK: - Against the pump
+
+/// One day in the report beside the same day on the pump. Rounded as it is shown, so every sum fits to the list.
+struct RptPumpRow: Identifiable {
+    let date: Date
+    /// Without insulin from a pen, the pump knows nothing of it
+    let report: Double
+    let pump: Double
+    let screen: Double
+    let isApproximate: Bool
+
+    var id: Date { date }
+    var difference: Double { RptPumpRow.tenth(report - pump) }
+    var isFar: Bool { pump > 0 && abs(difference) / pump > 0.03 }
+
+    static func tenth(_ v: Double) -> Double { (v * 10).rounded() / 10 }
+
+    init?(_ day: RptDay) {
+        guard let p = day.pump, let total = day.insulinTotal else { return nil }
+        date = day.date
+        report = RptPumpRow.tenth(total - day.external)
+        pump = RptPumpRow.tenth(p.units)
+        screen = p.screen
+        isApproximate = p.isApproximate
+    }
+}
+
+struct RptPumpCompare {
+    /// Finished days with a number of the pump, oldest first
+    let rows: [RptPumpRow]
+    /// All days of the period
+    let days: [RptDay]
+    let hasPen: Bool
+
+    init(_ all: [RptDay]) {
+        days = all
+        rows = all.filter { $0.pump?.isClosed ?? false }.compactMap { RptPumpRow($0) }
+        hasPen = all.contains { $0.pump != nil && $0.external > 0 }
+    }
+
+    var report: Double { rows.reduce(0) { $0 + $1.report } }
+    var pump: Double { rows.reduce(0) { $0 + $1.pump } }
+    var difference: Double { RptPumpRow.tenth(report - pump) }
+    var percent: Double { pump > 0 ? difference / pump * 100 : 0 }
+    var isApproximate: Bool { rows.contains { $0.isApproximate } }
+
+    /// Per day
+    var averageReport: Double { rows.isEmpty ? 0 : RptPumpRow.tenth(report / Double(rows.count)) }
+    var averagePump: Double { rows.isEmpty ? 0 : RptPumpRow.tenth(pump / Double(rows.count)) }
+    var averageDifference: Double { RptPumpRow.tenth(averageReport - averagePump) }
+    /// How far a day is away, up or down. The sum alone would hide that.
+    var averageDistance: Double {
+        rows.isEmpty ? 0 : rows.reduce(0) { $0 + abs($1.difference) } / Double(rows.count)
+    }
+
+    var farthest: RptPumpRow? { rows.max { abs($0.difference) < abs($1.difference) } }
+
+    /// From the first day that the pump has counted
+    var known: [RptDay] {
+        guard let first = days.firstIndex(where: { $0.pump != nil }) else { return [] }
+        return Array(days[first...])
+    }
+
+    /// Monday to Sunday, newest first
+    var weeks: [RptPumpWeek] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = Calendar.current.timeZone
+        calendar.firstWeekday = 2
+        let groups = Dictionary(grouping: known) { day in
+            calendar.dateInterval(of: .weekOfYear, for: day.date)?.start ?? day.date
+        }
+        return groups.keys.sorted(by: >).map { RptPumpWeek(id: $0, compare: RptPumpCompare(groups[$0] ?? [])) }
+    }
+}
+
+struct RptPumpWeek: Identifiable {
+    let id: Date
+    let compare: RptPumpCompare
 }
 
 struct RptWeek: Identifiable {
@@ -841,6 +932,15 @@ enum RptBuilder {
 
         if c.insulinFactor != 1 { for i in days.indices { scale(&days[i], c.insulinFactor) } }
         for i in days.indices { finish(&days, i) }
+
+        let counted = PumpCounter.shared.days
+        for i in days.indices {
+            guard let day = counted[PumpCounter.key(days[i].date)] else { continue }
+            days[i].pump = RptPumpDay(
+                units: day.units * day.concentration * c.insulinFactor, screen: day.units,
+                isApproximate: day.isApproximate, isClosed: day.isClosed
+            )
+        }
         return days
     }
 
