@@ -29,7 +29,7 @@ public class DanaKitPumpManager: DeviceManager, @unchecked Sendable {
         self.state = state
         oldState = DanaKitPumpManagerState(rawValue: state.rawValue)
 
-        bluetooth = self.state.isUsingContinuousMode ? ContinousBluetoothManager() : InteractiveBluetoothManager()
+        bluetooth = Self.makeBluetoothManager(state)
         bluetooth.pumpManager = self
 
         DispatchQueue.main.async {
@@ -152,10 +152,42 @@ public class DanaKitPumpManager: DeviceManager, @unchecked Sendable {
         }
     }
 
+    private static func makeBluetoothManager(_ state: DanaKitPumpManagerState) -> BluetoothManager {
+        if state.isUsingContinuousMode {
+            return ContinousBluetoothManager()
+        }
+
+        return state.isHoldingConnection ? HoldBluetoothManager() : InteractiveBluetoothManager()
+    }
+
+    /// TEST: keep the connection open between the commands. See `HoldBluetoothManager`
+    public func toggleHoldConnection() {
+        pumpQueue.async {
+            guard self.state.bolusState == .noBolus, self.state.bolusDose == nil, !self.state.isUsingContinuousMode else {
+                self.log.warning("The held connection cannot be switched during a bolus or in continuous mode")
+                return
+            }
+
+            self.disconnect(true)
+            self.state.isHoldingConnection.toggle()
+            self.logDeviceCommunication("Dana - Hold: \(self.state.isHoldingConnection ? "on" : "off")", type: .connection)
+
+            self.bluetooth = Self.makeBluetoothManager(self.state)
+            self.bluetooth.pumpManager = self
+
+            self.notifyStateDidChange()
+        }
+    }
+
+    /// Frees the buttons of the pump for a while. The held connection comes back with the first command after it
+    public func releasePump(for duration: TimeInterval) {
+        (bluetooth as? HoldBluetoothManager)?.release(until: Date.now.addingTimeInterval(duration))
+    }
+
     public func toggleBluetoothMode() {
         state.isUsingContinuousMode = !state.isUsingContinuousMode
 
-        bluetooth = state.isUsingContinuousMode ? ContinousBluetoothManager() : InteractiveBluetoothManager()
+        bluetooth = Self.makeBluetoothManager(state)
         bluetooth.pumpManager = self
 
         notifyStateDidChange()
@@ -323,7 +355,7 @@ extension DanaKitPumpManager: PumpManager {
             return
         }
 
-        if bluetooth as? ContinousBluetoothManager != nil, status.bolusState != .noBolus {
+        if bluetooth is ContinousBluetoothManager || bluetooth is HoldBluetoothManager, status.bolusState != .noBolus {
             log.warning("Skipping status update because bolus is running...")
             completion?(state.lastStatusDate)
             return

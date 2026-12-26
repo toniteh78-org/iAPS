@@ -415,6 +415,24 @@ struct DanaKitSettingsView: View {
                 Text("Configuration", comment: "The title of the configuration section in DanaKit settings")
             }
 
+            if !viewModel.isUsingContinuousMode {
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { viewModel.isHoldingConnection },
+                        set: { _ in viewModel.toggleHoldConnection() }
+                    )) {
+                        Text("Keep connection open (test)", comment: "DanaKit hold connection toggle")
+                    }
+                    if viewModel.isHoldingConnection {
+                        Button(action: {
+                            viewModel.releasePump()
+                        }) {
+                            Text("Release pump buttons for 10 min", comment: "DanaKit hold connection release")
+                        }
+                    }
+                }
+            }
+
             Section {
                 HStack {
                     Text("Pump name", comment: "Text for Dana pump name")
