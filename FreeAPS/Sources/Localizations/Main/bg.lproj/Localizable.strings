@@ -1622,3 +1622,29 @@
 "Takes" = "Трае";
 "Success rate" = "Успех";
 "sec" = "сек";
+
+/* Build 46 */
+"No connection to the pump" = "Няма връзка с помпата";
+"The pump did not answer" = "Помпата не отговори";
+"Another error of the pump" = "Друга грешка на помпата";
+"Another reason" = "Друга причина";
+"Waited for the bolus" = "Изчака болуса";
+"not an error" = "не е грешка";
+"Loops today" = "Цикли днес";
+"Successful" = "Успешни";
+"Reason" = "Причина";
+"When" = "Кога";
+"without confirmation" = "без потвърждение";
+"not finished" = "неуспешни";
+"The bolus is stopped" = "Болусът е спрян";
+"The pump answers again" = "Помпата пак отговаря";
+"Could not be stopped" = "Не можа да се спре";
+"look at the pump how much was given" = "виж помпата колко е влязло";
+"given:" = "влязоха";
+"Seen" = "Видях";
+"The bolus is NOT stopped" = "Болусът НЕ е спрян";
+"Stop it at the pump. iAPS goes on trying." = "Спри го от помпата. iAPS продължава да опитва.";
+"You wanted to stop it. Open iAPS." = "Поиска да го спреш. Отвори iAPS.";
+"You wanted to stop it, but %@ of %@ U were given. Open iAPS." = "Поиска да го спреш, но влязоха %@ от %@ U. Отвори iAPS.";
+"Bolus is not stopped" = "Болусът не е спрян";
+"Bolus is not stopped: reminds every 5 minutes until you open iAPS. Only when you have pressed Stop." = "Болусът не е спрян: напомня на 5 минути, докато отвориш iAPS. Само когато ти си натиснал „Спри“.";

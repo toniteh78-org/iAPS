@@ -971,6 +971,7 @@ extension BaseDeviceDataManager: DeviceManagerDelegate {
         completion: ((Error?) -> Void)?
     ) {
         debug(.deviceManager, "Device \(deviceIdentifier ?? "?") [\(type.rawValue)]: \(message)")
+        PumpCounter.shared.read(message, pump: deviceIdentifier)
         completion?(nil)
     }
 }

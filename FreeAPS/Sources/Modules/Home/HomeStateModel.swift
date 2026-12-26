@@ -40,6 +40,11 @@ extension Home {
         @Published var errorMessage: String? = nil
         @Published var errorDate: Date? = nil
         @Published var bolusProgress: Decimal?
+        @Published var bolusStop: BolusStop?
+        /// The end of the temp basal which runs now
+        @Published var tempBasalEnd: Date?
+        /// The loops of today which did not reach their end
+        @Published var failedLoops: [FailedLoop] = []
         /// A published release newer than this build (from the daily version check), if any.
         @Published var newerVersion: String?
         @Published var showVersionBanner = false
@@ -391,6 +396,11 @@ extension Home {
                 .weakAssign(to: \.bolusAmount, on: self)
                 .store(in: &lifetime)
 
+            apsManager.bolusStop
+                .receive(on: DispatchQueue.main)
+                .weakAssign(to: \.bolusStop, on: self)
+                .store(in: &lifetime)
+
             apsManager.pumpDisplayState
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] state in
@@ -446,6 +456,10 @@ extension Home {
 
         func cancelBolus() {
             apsManager.cancelBolus()
+        }
+
+        func dismissBolusStop() {
+            apsManager.dismissBolusStop()
         }
 
         func cancelProfile() {
@@ -514,6 +528,7 @@ extension Home {
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
                 self.manualTempBasal = self.apsManager.isManualTempBasal
+                self.tempBasalEnd = nil
                 self.data.tempBasals = self.provider.pumpHistory(hours: self.filteredHours).filter {
                     $0.type == .tempBasal || $0.type == .tempBasalDuration
                 }
@@ -533,6 +548,7 @@ extension Home {
                     return
                 }
                 self.tempRate = lastRate
+                self.tempBasalEnd = lastDate.addingTimeInterval(lastDuration.minutes.timeInterval)
             }
         }
 
@@ -629,6 +645,7 @@ extension Home {
 
             let average = -1 * (time.timeIntervalSinceNow / 60) / max(Double(loops), 1)
 
+            failedLoops = FailedLoop.from(loopStats)
             loopStatistics = (
                 loops,
                 readings,
@@ -715,27 +732,52 @@ extension Home {
                     self.carbData = data.map(\.cob).reduce(0, +)
                     self.iobs = data.map(\.iob).reduce(0, +)
                     neg = data.filter({ $0.iob < 0 }).count * 5
-                    let tdds = CoreDataStorage().fetchTDD(interval: DateFilter.tenDays.startDate)
-                    let yesterday = (tdds.first(where: {
-                        ($0.timestamp ?? .distantFuture) <= Date().addingTimeInterval(-24.hours.timeInterval)
-                    })?.tdd ?? 0) as Decimal
-                    let oneDaysAgo = CoreDataStorage().fetchTDD(interval: DateFilter.today.startDate).last
-                    tddChange = ((tdds.first?.tdd ?? 0) as Decimal) - yesterday
-                    tddYesterday = (oneDaysAgo?.tdd ?? 0) as Decimal
-                    tdd2DaysAgo = (tdds.first(where: {
-                        ($0.timestamp ?? .distantFuture) <= (oneDaysAgo?.timestamp ?? .distantPast)
-                            .addingTimeInterval(-1.days.timeInterval)
-                    })?.tdd ?? 0) as Decimal
-                    tdd3DaysAgo = (tdds.first(where: {
-                        ($0.timestamp ?? .distantFuture) <= (oneDaysAgo?.timestamp ?? .distantPast)
-                            .addingTimeInterval(-2.days.timeInterval)
-                    })?.tdd ?? 0) as Decimal
-
-                    if let tdds_ = self.provider.dynamicVariables {
-                        tddAverage = ((tdds.first?.tdd ?? 0) as Decimal) - tdds_.average_total_data
-                        tddActualAverage = tdds_.average_total_data
-                    }
+                    self.setupTDD()
                 }
+            }
+        }
+
+        /// As the pump counts it. For days without its numbers the old sums stay, and an old sum is only compared
+        /// with an old one.
+        private func setupTDD() {
+            typealias Sum = (date: Date, units: Decimal)
+            let old: [Sum] = CoreDataStorage().fetchTDD(interval: DateFilter.tenDays.startDate).map {
+                ($0.timestamp ?? .distantFuture, ($0.tdd ?? 0) as Decimal)
+            }
+            let new: [Sum] = PumpCounter.shared.totals.map { ($0.date, Decimal($0.units)) }
+
+            /// The newest sum at that time. A gap of more than some hours is no answer.
+            func sum(_ sums: [Sum], at date: Date) -> Decimal? {
+                sums.first { $0.date <= date && date.timeIntervalSince($0.date) < 6 * 3600 }?.units
+            }
+            func oldSum(at date: Date) -> Decimal { old.first { $0.date <= date }?.units ?? 0 }
+
+            let dayAgo = Date().addingTimeInterval(-24.hours.timeInterval)
+            if let now = new.first?.units, let before = sum(new, at: dayAgo) {
+                tddChange = now - before
+            } else {
+                tddChange = (old.first?.units ?? 0) - oldSum(at: dayAgo)
+            }
+
+            // The first sum after midnight is the one of the day before
+            let midnight = Calendar.current.startOfDay(for: Date())
+            func firstAfter(_ date: Date, _ sums: [Sum]) -> Sum? {
+                sums.last { $0.date >= date }.flatMap { $0.date.timeIntervalSince(date) < 6 * 3600 ? $0 : nil }
+            }
+            let hasMidnight = new.contains { $0.date < midnight }
+            let newDay = hasMidnight ? firstAfter(midnight, new) : nil
+            let oldDay = old.last { $0.date >= midnight }
+            let end = newDay?.date ?? oldDay?.date ?? midnight
+            tddYesterday = newDay?.units ?? oldDay?.units ?? 0
+            tdd2DaysAgo = sum(new, at: end.addingTimeInterval(-1.days.timeInterval)) ??
+                oldSum(at: end.addingTimeInterval(-1.days.timeInterval))
+            tdd3DaysAgo = sum(new, at: end.addingTimeInterval(-2.days.timeInterval)) ??
+                oldSum(at: end.addingTimeInterval(-2.days.timeInterval))
+
+            if let average = provider.dynamicVariables?.average_total_data {
+                let now = PumpCounter.shared.isUsedByAlgorithm ? new.first?.units : old.first?.units
+                tddAverage = (now ?? 0) - average
+                tddActualAverage = average
             }
         }
 

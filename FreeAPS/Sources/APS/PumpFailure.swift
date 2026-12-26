@@ -10,6 +10,9 @@ enum PumpFailure {
     /// The command was sent, but the pump did not answer. It may have been carried out.
     case noAnswer
 
+    /// Only the Dana gets a command again by itself
+    static func isKnown(for pump: PumpManager?) -> Bool { pump is DanaKitPumpManager }
+
     init?(_ error: Error) {
         guard let pumpError = error as? PumpManagerError else { return nil }
 

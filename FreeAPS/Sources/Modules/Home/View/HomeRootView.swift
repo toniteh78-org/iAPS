@@ -285,7 +285,7 @@ extension Home {
         /// Above them the running bolus or a pump which does not work.
         private var statusRow: some View {
             VStack(spacing: 10) {
-                if state.bolusProgress != nil, state.bolusAmount != nil {
+                if showsBolusCard {
                     bolusCard
                 } else if needsConnection || state.pumpSuspended {
                     problemRow
@@ -294,8 +294,15 @@ extension Home {
             }
         }
 
+        private var showsBolusCard: Bool {
+            state.bolusStop != nil || (state.bolusProgress != nil && state.bolusAmount != nil)
+        }
+
+        /// A new bolus is more important than how the last one ended
         @ViewBuilder private var bolusCard: some View {
-            if let progress = state.bolusProgress, let amount = state.bolusAmount {
+            if let stop = state.bolusStop, stop.isOpen || state.bolusProgress == nil {
+                HomeBolusStopCard(stop: stop, stopAgain: { state.cancelBolus() }, seen: { state.dismissBolusStop() })
+            } else if let progress = state.bolusProgress, let amount = state.bolusAmount {
                 HomeBolusCard(progress: progress, amount: amount) { state.cancelBolus() }
             }
         }
@@ -323,6 +330,7 @@ extension Home {
         private var infoRow: some View {
             VStack(spacing: 8) {
                 if let row = activeRow { row }
+                tempBasalRow
                 HStack(alignment: .top, spacing: 8) {
                     column(
                         NSLocalizedString("Basal", comment: ""), tempBasalString, theme.insulinText, .leading
@@ -388,6 +396,25 @@ extension Home {
                 ) { state.showModal(for: .addTempTarget) }.asAny()
             }
             return nil
+        }
+
+        /// Only with an open loop: a closed one changes the temp basal all the time
+        @ViewBuilder private var tempBasalRow: some View {
+            if !state.closedLoop, !state.pumpSuspended, state.tempRate != nil, let end = state.tempBasalEnd {
+                TimelineView(.everyMinute) { timeline in
+                    if end > timeline.date {
+                        profileRow(
+                            systemImage: "clock",
+                            text: NSLocalizedString("Temp Basal", comment: "") + " " + tempBasalString,
+                            combined: false,
+                            color: theme.insulin,
+                            textColor: theme.insulinText,
+                            end: end,
+                            showsTime: true
+                        ) { state.showModal(for: .manualTempBasal) }
+                    }
+                }
+            }
         }
 
         private func overrideEnd(_ override: Override) -> Date? {
@@ -513,14 +540,18 @@ extension Home {
                 loops: state.loopStatistics.0,
                 loopReadings: state.loopStatistics.1,
                 loopPercent: state.loopStatistics.2,
-                interval: state.loopStatistics.3
+                interval: state.loopStatistics.3,
+                failedLoops: state.failedLoops,
+                openReport: openReport
             )
             .modifier(HomeBusyBlur(isOn: animateTIRView))
             .overlay { if animateTIRView { animation.asAny() } }
-            .onTapGesture {
-                timeIsNowTIR()
-                state.showModal(for: .statistics)
-            }
+            .onTapGesture(perform: openReport)
+        }
+
+        private func openReport() {
+            timeIsNowTIR()
+            state.showModal(for: .statistics)
         }
 
         private var insulinCard: some View {
@@ -549,7 +580,7 @@ extension Home {
         /// The small header, when the large one is scrolled away. A running bolus can always be stopped.
         /// The header is always there and only becomes visible: to build it in the middle of a scroll costs frames.
         private func pinnedHeader(_ zone: Int) -> some View {
-            let bolusIsPinned = zone > 1 && state.bolusProgress != nil && state.bolusAmount != nil
+            let bolusIsPinned = zone > 1 && showsBolusCard
             let glucoseIsPinned = zone > 0 && !state.skipGlucoseChart
             let isPinned = bolusIsPinned || glucoseIsPinned
 

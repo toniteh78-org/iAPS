@@ -126,8 +126,11 @@ extension NotificationsConfig {
                     Toggle("Ascending", isOn: $state.ascendingAlert)
                     Toggle("Descending", isOn: $state.descendingAlert)
                     Toggle("Carbs required", isOn: $state.carbsRequiredAlert)
+                    Toggle("Bolus is not stopped", isOn: $state.bolusStopAlert)
                     Toggle("Also play alert sound", isOn: $state.useAlarmSound)
-                } header: { Text("Enable") }
+                } header: { Text("Enable") } footer: {
+                    Text("Bolus is not stopped: reminds every 5 minutes until you open iAPS. Only when you have pressed Stop.")
+                }
 
                 Section {
                     HStack {

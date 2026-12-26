@@ -4359,3 +4359,29 @@ Enact a temp Basal or a temp target */
 "Takes" = "Dauer";
 "Success rate" = "Erfolg";
 "sec" = "s";
+
+/* Build 46 */
+"No connection to the pump" = "Keine Verbindung zur Pumpe";
+"The pump did not answer" = "Pumpe hat nicht geantwortet";
+"Another error of the pump" = "Anderer Fehler der Pumpe";
+"Another reason" = "Anderer Grund";
+"Waited for the bolus" = "Auf den Bolus gewartet";
+"not an error" = "kein Fehler";
+"Loops today" = "Loops heute";
+"Successful" = "Erfolgreich";
+"Reason" = "Grund";
+"When" = "Wann";
+"without confirmation" = "ohne Bestätigung";
+"not finished" = "nicht beendet";
+"The bolus is stopped" = "Der Bolus ist gestoppt";
+"The pump answers again" = "Die Pumpe antwortet wieder";
+"Could not be stopped" = "Konnte nicht gestoppt werden";
+"look at the pump how much was given" = "auf der Pumpe nachsehen, wie viel abgegeben wurde";
+"given:" = "abgegeben:";
+"Seen" = "Gesehen";
+"The bolus is NOT stopped" = "Der Bolus ist NICHT gestoppt";
+"Stop it at the pump. iAPS goes on trying." = "An der Pumpe stoppen. iAPS versucht es weiter.";
+"You wanted to stop it. Open iAPS." = "Du wolltest ihn stoppen. iAPS öffnen.";
+"You wanted to stop it, but %@ of %@ U were given. Open iAPS." = "Du wolltest ihn stoppen, aber %@ von %@ U wurden abgegeben. iAPS öffnen.";
+"Bolus is not stopped" = "Bolus ist nicht gestoppt";
+"Bolus is not stopped: reminds every 5 minutes until you open iAPS. Only when you have pressed Stop." = "Bolus ist nicht gestoppt: erinnert alle 5 Minuten, bis du iAPS öffnest. Nur wenn du „Stopp“ gedrückt hast.";

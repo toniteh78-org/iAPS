@@ -31,6 +31,8 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
         case noLoopFirstNotification = "FreeAPS.noLoopFirstNotification"
         case noLoopSecondNotification = "FreeAPS.noLoopSecondNotification"
         case bolusFailedNotification = "FreeAPS.bolusFailedNotification"
+        case bolusNotStopped = "FreeAPS.bolusNotStopped"
+        case bolusNotStoppedReminder = "FreeAPS.bolusNotStoppedReminder"
     }
 
     @Injected() private var settingsManager: SettingsManager!
@@ -43,6 +45,9 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
     @Injected() private var userNotificationCenterDelegate: UserNotificationCenterDelegate!
 
     @Persisted(key: "UserNotificationsManager.snoozeUntilDate") private var snoozeUntilDate: Date = .distantPast
+
+    /// A bolus was not stopped and iAPS was not opened since then. Only used on the main queue.
+    private var remindsOfBolus = false
 
     private let center = UNUserNotificationCenter.current()
     private var lifetime = Lifetime()
@@ -58,10 +63,92 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
         broadcaster.register(GlucoseObserver.self, observer: self)
         broadcaster.register(SuggestionObserver.self, observer: self)
         broadcaster.register(BolusFailureObserver.self, observer: self)
+        broadcaster.register(BolusStopObserver.self, observer: self)
 
         requestNotificationPermissionsIfNeeded()
         sendGlucoseNotification()
         subscribeOnLoop()
+
+        Foundation.NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.endBolusReminder() }
+            .store(in: &lifetime)
+    }
+
+    // MARK: - A bolus which was not stopped
+
+    /// At once, because then it can still be stopped at the pump, and every five minutes until iAPS is opened.
+    /// iOS repeats it, also when iAPS is asleep. It goes to the watch when the phone is locked.
+    private func notifyBolusNotStopped() {
+        guard settingsManager.settings.bolusStopAlert else { return }
+
+        ensureCanSendNotification {
+            let title = NSLocalizedString("The bolus is NOT stopped", comment: "Notification")
+            self.addRequest(
+                identifier: .bolusNotStopped,
+                content: self.bolusContent(
+                    title,
+                    NSLocalizedString("Stop it at the pump. iAPS goes on trying.", comment: "The bolus is not stopped")
+                ),
+                deleteOld: true
+            )
+            DispatchQueue.main.async {
+                // The card is on the screen already
+                guard UIApplication.shared.applicationState != .active else { return }
+                self.remindsOfBolus = true
+                self.remindOfBolus(NSLocalizedString("You wanted to stop it. Open iAPS.", comment: "The bolus is not stopped"))
+            }
+        }
+    }
+
+    private func remindOfBolus(_ body: String) {
+        addRequest(
+            identifier: .bolusNotStoppedReminder,
+            content: bolusContent(NSLocalizedString("The bolus is NOT stopped", comment: "Notification"), body),
+            deleteOld: true,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5 * 60, repeats: true)
+        )
+    }
+
+    private func bolusContent(_ title: String, _ body: String) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.interruptionLevel = .timeSensitive
+        content.title = title
+        content.body = body
+        // Without a sound the watch does not tap. It has a switch of its own.
+        content.sound = .default
+        return content
+    }
+
+    private func updateBolusReminder(_ stop: BolusStop) {
+        DispatchQueue.main.async {
+            if stop.phase == .stopped, !stop.isUncertain {
+                self.endBolusReminder()
+                return
+            }
+            guard self.remindsOfBolus, let delivered = stop.delivered else { return }
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .decimal
+            formatter.maximumFractionDigits = 2
+            self.remindOfBolus(String(
+                format: NSLocalizedString(
+                    "You wanted to stop it, but %@ of %@ U were given. Open iAPS.",
+                    comment: "The bolus is not stopped"
+                ),
+                formatter.string(from: delivered as NSNumber) ?? "",
+                formatter.string(from: stop.amount as NSNumber) ?? ""
+            ))
+        }
+    }
+
+    private func endBolusReminder() {
+        remindsOfBolus = false
+        let identifiers = [Identifier.bolusNotStopped.rawValue, Identifier.bolusNotStoppedReminder.rawValue]
+        // A little later: a request may be on its way
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard !self.remindsOfBolus else { return }
+            self.center.removePendingNotificationRequests(withIdentifiers: identifiers)
+            self.center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        }
     }
 
     private func subscribeOnLoop() {
@@ -487,6 +574,16 @@ extension BaseUserNotificationsManager: SuggestionObserver {
     func suggestionDidUpdate(_ suggestion: Suggestion) {
         guard let carndRequired = suggestion.carbsReq else { return }
         notifyCarbsRequired(Int(carndRequired))
+    }
+}
+
+extension BaseUserNotificationsManager: BolusStopObserver {
+    func bolusStopDidFail(_: BolusStop) {
+        notifyBolusNotStopped()
+    }
+
+    func bolusStopDidEnd(_ stop: BolusStop) {
+        updateBolusReminder(stop)
     }
 }
 

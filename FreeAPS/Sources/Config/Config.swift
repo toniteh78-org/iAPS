@@ -13,4 +13,8 @@ enum Config {
     static let retryTolerance: TimeInterval = 15
     /// After this time a try which never ended does not hold up the loop any longer
     static let retryLimit = 6.minutes.timeInterval
+    /// Between two tries to stop a bolus, in seconds
+    static let stopPause: TimeInterval = 5
+    /// A stop without any answer counts as failed after this time
+    static let stopLimit: TimeInterval = 45
 }

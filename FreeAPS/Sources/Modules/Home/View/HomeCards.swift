@@ -14,6 +14,10 @@ struct HomeTodayCard: View {
     let loopPercent: Double
     /// Average time between two loops, "5.1 min"
     let interval: String
+    let failedLoops: [FailedLoop]
+    let openReport: () -> Void
+
+    @State var showsLoops = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appPalette) private var palette
@@ -29,6 +33,7 @@ struct HomeTodayCard: View {
         let parts = self.parts(theme)
         let inRange = parts.first { $0.id == "In Range" }?.percent ?? 0
         let outside = parts.filter { $0.id != "In Range" && $0.percent > 0 }
+        let success = LoopSuccess(loops: loops, readings: loopReadings, percent: loopPercent, failed: failedLoops)
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -62,35 +67,59 @@ struct HomeTodayCard: View {
 
             HStack(alignment: .firstTextBaseline) {
                 Text(
-                    verbatim: NSLocalizedString("Loops", comment: "") + " \(loops) " +
+                    verbatim: NSLocalizedString("Loops", comment: "") + " \(success.done) " +
                         NSLocalizedString("of", comment: "") + " \(loopReadings) " +
                         NSLocalizedString("measurements", comment: "Loops 238 of 245 measurements")
                 )
                 .foregroundStyle(theme.label)
                 Spacer(minLength: 12)
-                Text(verbatim: HomeFormat.text(Decimal(loopPercent), HomeFormat.one) + "%")
+                Text(verbatim: success.percentText)
                     .fontWeight(.bold)
-                    .foregroundStyle(loopPercent >= 90 ? theme.inRangeText : loopPercent >= 75 ? theme.highText : theme.lowText)
+                    .foregroundStyle(success.textColor(theme))
             }
             .font(.system(size: 14, weight: .medium))
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .padding(.top, 2)
-            GlassBar(
-                fraction: loopPercent / 100,
-                color: loopPercent >= 90 ? theme.inRange : loopPercent >= 75 ? theme.high : theme.low,
-                height: 10
-            )
+            GlassBar(fraction: success.percent / 100, color: success.color(theme), height: 10)
             if loops > 1 {
                 Text(verbatim: intervalText)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.secondary)
             }
+            buttons(success, theme)
         }
         .padding(16)
         .frame(maxWidth: .infinity)
         .glassCard(22)
         .contentShape(Rectangle())
+        .sheet(isPresented: $showsLoops) { HomeLoopsSheet(success: success, failed: failedLoops) }
+    }
+
+    private func buttons(_ success: LoopSuccess, _ theme: AppTheme) -> some View {
+        HStack(spacing: 8) {
+            HomeCardButton(
+                title: NSLocalizedString("Report", comment: ""),
+                systemImage: "chart.bar.fill",
+                tint: theme.insulin,
+                color: theme.insulinText,
+                isWide: success.errors.isEmpty,
+                action: openReport
+            )
+            if !success.errors.isEmpty {
+                HomeCardButton(
+                    title: "\(success.errors.count) " + (
+                        success.errors.allSatisfy(\.reason.isPump) ?
+                            NSLocalizedString("without confirmation", comment: "Loops which the pump did not confirm") :
+                            NSLocalizedString("not finished", comment: "Loops")
+                    ),
+                    systemImage: "exclamationmark.triangle.fill",
+                    tint: theme.high,
+                    color: theme.highText
+                ) { showsLoops = true }
+            }
+        }
+        .padding(.top, 2)
     }
 
     private var intervalText: String {

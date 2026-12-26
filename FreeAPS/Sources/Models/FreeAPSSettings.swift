@@ -90,6 +90,7 @@ struct FreeAPSSettings: JSON, Equatable {
     var ascendingAlert: Bool = true
     var descendingAlert: Bool = true
     var carbsRequiredAlert: Bool = true
+    var bolusStopAlert: Bool = true
     //
     var profilesOrTempTargets: Bool = false
     var watchButtons: WatchButtons = .both
@@ -320,6 +321,10 @@ extension FreeAPSSettings: Decodable {
 
         if let carbsRequiredAlert = try? container.decode(Bool.self, forKey: .carbsRequiredAlert) {
             settings.carbsRequiredAlert = carbsRequiredAlert
+        }
+
+        if let bolusStopAlert = try? container.decode(Bool.self, forKey: .bolusStopAlert) {
+            settings.bolusStopAlert = bolusStopAlert
         }
 
         if let disable15MinTrend = try? container.decode(Bool.self, forKey: .disable15MinTrend) {

@@ -30,6 +30,10 @@ protocol APSManager {
     func cancelBolus()
     /// How the last cancelBolus() ended, as answered by the pump
     var bolusCancellation: PassthroughSubject<BolusCancellation, Never> { get }
+    /// The stop of a bolus which is not settled yet, or has just ended
+    var bolusStop: CurrentValueSubject<BolusStop?, Never> { get }
+    /// The user has seen how it ended
+    func dismissBolusStop()
     func enactAnnouncement(_ announcement: Announcement)
 }
 
@@ -131,6 +135,13 @@ final class BaseAPSManager: APSManager, Injectable {
     let bolusProgress = CurrentValueSubject<Decimal?, Never>(nil)
     let bolusAmount = CurrentValueSubject<Decimal?, Never>(nil)
     let bolusCancellation = PassthroughSubject<BolusCancellation, Never>()
+    let bolusStop = CurrentValueSubject<BolusStop?, Never>(nil)
+
+    /// Set while a stop talks to the pump, only used on processQueue
+    private var stopTry: UUID?
+    private var stopTime: BackgroundTime?
+    /// When the running bolus was started
+    @SyncAccess private var bolusStarted: Date? = nil
 
     var pumpDisplayState: CurrentValueSubject<PumpDisplayState?, Never> {
         deviceDataManager.pumpDisplayState
@@ -203,6 +214,11 @@ final class BaseAPSManager: APSManager, Injectable {
                     self.clearBolusReporter()
                 }
             }
+            .store(in: &lifetime)
+
+        bolusAmount
+            .compactMap { $0 }
+            .sink { [weak self] _ in self?.bolusStarted = Date() }
             .store(in: &lifetime)
 
         // manage a manual Temp Basal from OmniPod - Force loop() after stop a temp basal or finished
@@ -358,7 +374,7 @@ final class BaseAPSManager: APSManager, Injectable {
         }
         let status = pump.status.pumpStatus
 
-        guard !status.bolusing else {
+        guard !status.bolusing, !(bolusStop.value?.isOpen ?? false) else {
             return APSError
                 .bolusInProgress(
                     message: "Can't enact the new loop cycle recommendation, because a Bolus is in progress. Wait for next loop cycle"
@@ -521,31 +537,175 @@ final class BaseAPSManager: APSManager, Injectable {
     }
 
     func cancelBolus() {
+        processQueue.async { self.stopBolus() }
+    }
+
+    private func stopBolus() {
+        // Again by hand: at once, not after the pause
+        if let stop = bolusStop.value, stop.isOpen {
+            tryToStop(stop.id)
+            return
+        }
         guard let pump = pumpManager, pump.status.pumpStatus.bolusing else {
             bolusCancellation.send(.notRunning)
             return
         }
-        debug(.apsManager, "Cancel bolus")
-        otherDeliveryDate = Date()
-        var delivered: Double?
-        pump.cancelBolus().sink { completion in
-            if case let .failure(error) = completion {
-                debug(.apsManager, "Bolus cancellation failed with error: \(error.localizedDescription)")
-                self.processError(APSError.pumpError(error))
-                self.bolusCancellation.send(.failed(error.localizedDescription))
-            } else {
-                debug(.apsManager, "Bolus cancelled")
-                self.bolusCancellation.send(.stopped(delivered: delivered))
-            }
 
-            self.bolusReporter?.removeObserver(self)
-            self.bolusReporter = nil
-            self.bolusProgress.send(nil)
-        } receiveValue: { dose in
-            // The pump counts in its own units, with U200 one of them holds two
-            delivered = dose?.deliveredUnits.map { $0 * self.concentration.concentration }
+        let amount = bolusAmount.value ?? 0
+        let units = Double(truncating: amount as NSNumber) / max(concentration.concentration, 0.1)
+        var stop = BolusStop(id: UUID(), amount: amount, started: bolusStarted ?? Date(), shortest: units * 12)
+        // Nothing heard of it yet is not the same as nothing given
+        stop.delivered = bolusProgress.value.flatMap { $0 > 0 ? min($0, 1) * amount : nil }
+        bolusStop.send(stop)
+        stopTime?.end()
+        stopTime = BackgroundTime(name: "Bolus stop") {}
+        tryToStop(stop.id)
+    }
+
+    /// Sends the stop. A Dana which does not confirm it gets it again until it does or the bolus is over.
+    /// Stopping twice does no harm: then there is nothing to stop. Other pumps are only asked again by hand.
+    private func tryToStop(_ id: UUID) {
+        guard stopTry == nil, let stop = bolusStop.value, stop.id == id, stop.isOpen else { return }
+        guard let pump = pumpManager else {
+            endStop(id, .finished)
+            return
         }
+        guard Date() < latestEnd(of: stop), isDana || pump.status.pumpStatus.bolusing else {
+            endStop(id, .finished)
+            return
+        }
+
+        let number = stop.tries + 1
+        let attempt = UUID()
+        stopTry = attempt
+        bolusStop.value?.tries = number
+        debug(.apsManager, "Cancel bolus, try \(number)")
+        otherDeliveryDate = Date()
+
+        var delivered: Double?
+        pump.cancelBolus()
+            .receive(on: processQueue)
+            .sink { [weak self] completion in
+                guard let self, self.stopTry == attempt else { return }
+                self.stopTry = nil
+                switch completion {
+                case .finished:
+                    debug(.apsManager, "Bolus cancelled at try \(number)")
+                    self.stopSucceeded(id, delivered: delivered, isFirst: number == 1)
+                case let .failure(error):
+                    self.stopFailed(id, error)
+                }
+            } receiveValue: { [weak self] dose in
+                // The pump counts in its own units, with U200 one of them holds two
+                delivered = dose?.deliveredUnits.map { $0 * (self?.concentration.concentration ?? 1) }
+            }
             .store(in: &lifetime)
+
+        // When another conversation with the pump has taken its place it is never answered
+        processQueue.asyncAfter(deadline: .now() + Config.stopLimit) { [weak self] in
+            guard let self, self.stopTry == attempt else { return }
+            self.stopTry = nil
+            self.stopFailed(id, APSError.deviceSyncError(message: "No answer to the stop of the bolus"))
+        }
+    }
+
+    private func stopFailed(_ id: UUID, _ error: Error) {
+        debug(.apsManager, "Bolus cancellation failed with error: \(error.localizedDescription)")
+        processError(error)
+        bolusCancellation.send(.failed(error.localizedDescription))
+        guard var stop = bolusStop.value, stop.id == id, stop.isOpen else { return }
+
+        let isFirst = stop.phase == .stopping
+        stop.phase = .notStopped
+        bolusStop.send(stop)
+        if isFirst {
+            broadcaster.notify(BolusStopObserver.self, on: processQueue) { $0.bolusStopDidFail(stop) }
+        }
+
+        guard isDana else {
+            let left = max(latestEnd(of: stop).timeIntervalSinceNow, 0)
+            processQueue.asyncAfter(deadline: .now() + left + 1) { [weak self] in self?.endStop(id, .finished) }
+            return
+        }
+        processQueue.asyncAfter(deadline: .now() + Config.stopPause) { [weak self] in self?.tryToStop(id) }
+    }
+
+    private func stopSucceeded(_ id: UUID, delivered: Double?, isFirst: Bool) {
+        bolusCancellation.send(.stopped(delivered: delivered))
+        guard let stop = bolusStop.value, stop.id == id, stop.isOpen else { return }
+        if let delivered {
+            bolusStop.value?.delivered = Decimal(delivered)
+        } else if !isFirst {
+            // It went on while the pump was out of reach. How long is only known from its counter.
+            bolusStop.value?.delivered = nil
+        }
+        endStop(id, .stopped)
+    }
+
+    /// Settled. The pump tells with the next connection what was really given.
+    private func endStop(_ id: UUID, _ phase: BolusStop.Phase) {
+        guard var stop = bolusStop.value, stop.id == id, stop.isOpen else { return }
+        let end = Date()
+        stop.phase = phase
+        stop.ended = end
+        if phase == .finished, (stop.delivered ?? 0) < stop.amount { stop.delivered = nil }
+        bolusStop.send(stop)
+        debug(.apsManager, "Stop of the bolus: \(phase) after \(stop.tries) tries, asked \(Int(end.timeIntervalSince(stop.started))) s ago")
+
+        bolusReporter?.removeObserver(self)
+        bolusReporter = nil
+        bolusProgress.send(nil)
+        if phase == .finished { bolusCancellation.send(.notRunning) }
+        stopTime?.end()
+        stopTime = nil
+        broadcaster.notify(BolusStopObserver.self, on: processQueue) { $0.bolusStopDidEnd(stop) }
+
+        if stop.delivered == nil { readDelivered(id, end) }
+        // A stopped bolus needs no answer of the user
+        if phase == .stopped { removeStop(id, after: stop.delivered == nil ? 600 : 10) }
+    }
+
+    /// Looks for a reading of the counter after the end, see PumpCounter
+    private func readDelivered(_ id: UUID, _ end: Date) {
+        guard let stop = bolusStop.value, stop.id == id, stop.delivered == nil,
+              Date().timeIntervalSince(end) < 15 * 60,
+              let before = PumpCounter.shared.lastReading(before: stop.started)
+        else { return }
+
+        guard let given = PumpCounter.shared.given(since: before, readAfter: end) else {
+            processQueue.asyncAfter(deadline: .now() + 10) { [weak self] in self?.readDelivered(id, end) }
+            return
+        }
+        // Some minutes of basal are in it too, so not more than the bolus
+        var known = stop
+        known.delivered = min(given, stop.amount)
+        // The stop came too late
+        if given > stop.amount - 0.05 { known.phase = .finished }
+        bolusStop.send(known)
+        debug(.apsManager, "Stop of the bolus: the pump has given \(known.delivered ?? 0) of \(stop.amount) U")
+        broadcaster.notify(BolusStopObserver.self, on: processQueue) { $0.bolusStopDidEnd(known) }
+        if known.phase == .stopped { removeStop(id, after: 60) }
+    }
+
+    private func removeStop(_ id: UUID, after seconds: TimeInterval) {
+        processQueue.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, let stop = self.bolusStop.value, stop.id == id, !stop.isOpen else { return }
+            self.bolusStop.send(nil)
+        }
+    }
+
+    func dismissBolusStop() {
+        processQueue.async {
+            guard let stop = self.bolusStop.value, !stop.isOpen else { return }
+            self.bolusStop.send(nil)
+        }
+    }
+
+    private var isDana: Bool { PumpFailure.isKnown(for: pumpManager) }
+
+    /// The slowest speed of the Dana is one minute for a unit
+    private func latestEnd(of stop: BolusStop) -> Date {
+        stop.started.addingTimeInterval(stop.shortest * 5 + 30)
     }
 
     func enactTempBasal(rate: Double, duration: TimeInterval) {
@@ -1254,6 +1414,13 @@ final class BaseAPSManager: APSManager, Injectable {
                 currentTDD = tddArray[0]
                 tddTotalAverage = tddArray.reduce(0, +) / Decimal(tddArray.count)
             }
+            // As the pump counts it
+            let pumpInsulin = PumpCounter.shared.current
+            if let pumpInsulin { currentTDD = pumpInsulin.bolus + pumpInsulin.basal }
+            if PumpCounter.shared.isUsedByAlgorithm {
+                let totals = PumpCounter.shared.totals.map(\.units)
+                if !totals.isEmpty { tddTotalAverage = Decimal(totals.reduce(0, +) / Double(totals.count)) }
+            }
 
             var algo_ = "Oref0"
 
@@ -1454,8 +1621,8 @@ final class BaseAPSManager: APSManager, Injectable {
 
             insulin = Ins(
                 TDD: roundDecimal(currentTDD, 2),
-                bolus: insulinDistribution?.bolus ?? 0,
-                temp_basal: insulinDistribution?.tempBasal ?? 0,
+                bolus: pumpInsulin?.bolus ?? insulinDistribution?.bolus ?? 0,
+                temp_basal: pumpInsulin?.basal ?? insulinDistribution?.tempBasal ?? 0,
                 scheduled_basal: insulinDistribution?.scheduledBasal ?? 0,
                 total_average: roundDecimal(tddTotalAverage, 1)
             )
@@ -1566,6 +1733,8 @@ final class BaseAPSManager: APSManager, Injectable {
         bolusReporter?.removeObserver(self)
         bolusReporter = nil
         processQueue.asyncAfter(deadline: .now() + 0.5) {
+            // While it is being stopped the card stays, endStop() takes it away
+            guard !(self.bolusStop.value?.isOpen ?? false) else { return }
             self.bolusProgress.send(nil)
         }
     }
@@ -1670,7 +1839,12 @@ extension BaseAPSManager: PumpManagerStatusObserver {
 extension BaseAPSManager: DoseProgressObserver {
     func doseProgressReporterDidUpdate(_ doseProgressReporter: DoseProgressReporter) {
         bolusProgress.send(Decimal(doseProgressReporter.progress.percentComplete))
+        if let stop = bolusStop.value, stop.isOpen {
+            let progress = min(Decimal(doseProgressReporter.progress.percentComplete), 1)
+            bolusStop.value?.delivered = stop.amount * progress
+        }
         if doseProgressReporter.progress.isComplete {
+            if let stop = bolusStop.value { endStop(stop.id, .finished) }
             clearBolusReporter()
         }
     }

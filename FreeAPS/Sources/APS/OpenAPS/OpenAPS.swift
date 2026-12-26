@@ -74,10 +74,12 @@ final class OpenAPS {
 
                     now = Date.now
                     // Copied out on the view context's queue; we are on processQueue here.
-                    let tdd = self.coredataContext.performAndWait { () -> (bolus: Decimal, tempBasal: Decimal)? in
+                    let stored = self.coredataContext.performAndWait { () -> (bolus: Decimal, tempBasal: Decimal)? in
                         guard let latest = CoreDataStorage().fetchInsulinDistribution().first else { return nil }
                         return ((latest.bolus ?? 0) as Decimal, (latest.tempBasal ?? 0) as Decimal)
                     }
+                    // As the pump counts it. Only written into the reasons, nothing is calculated with it.
+                    let tdd = PumpCounter.shared.current.map { (bolus: $0.bolus, tempBasal: $0.basal) } ?? stored
                     print("Time for tdd \(-1 * now.timeIntervalSinceNow) seconds")
 
                     now = Date.now
@@ -331,6 +333,7 @@ final class OpenAPS {
                     if let insulin = tdd, insulin.hours > 0 {
                         CoreDataStorage().saveTDD(insulin)
                     }
+                    self.keepTotalOfPump()
 
                     now = Date.now
                     let (pumpProfile, profile) = await (
@@ -883,6 +886,13 @@ final class OpenAPS {
         return tdd
     }
 
+    /// The sum of 24 hours as the pump counts it, beside the old one, see PumpCounter
+    private func keepTotalOfPump() {
+        guard let history = storage.retrieve(OpenAPS.Monitor.pumpHistory, as: [PumpHistoryEvent].self) else { return }
+        let basal = storage.retrieve(OpenAPS.Settings.basalProfile, as: [BasalProfileEntry].self) ?? []
+        PumpCounter.shared.keep(PumpCounter.shared.insulin(history, basal: basal))
+    }
+
     func dynamicVariables(_ preferences: Preferences?, _: FreeAPSSettings?) async -> DynamicVariables {
         let result = coredataContext.performAndWait {
             var nightscoutOverrideEdit: (profile: String, duration: Double, date: Date)?
@@ -897,7 +907,13 @@ final class OpenAPS {
 
             var now = Date.now
             // TDD
-            let uniqueEvents = cd.fetchTDD(interval: DateFilter.tenDays.startDate)
+            // The one of the pump as soon as its ten days are full, until then the old one as before
+            var uniqueEvents: [(timestamp: Date?, tdd: NSDecimalNumber?)] = []
+            if let totals = PumpCounter.shared.totalsForAlgorithm(since: DateFilter.tenDays.startDate as Date) {
+                uniqueEvents = totals.map { ($0.date, NSDecimalNumber(value: $0.units)) }
+            } else {
+                uniqueEvents = cd.fetchTDD(interval: DateFilter.tenDays.startDate).map { ($0.timestamp, $0.tdd) }
+            }
             print(
                 "dynamicVariables: Time to fetch TDD \(-1 * now.timeIntervalSinceNow) seconds, total: \(-1 * start.timeIntervalSinceNow)"
             )

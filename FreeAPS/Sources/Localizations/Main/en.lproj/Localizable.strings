@@ -4308,3 +4308,29 @@ Enact a temp Basal or a temp target */
 "Takes" = "Takes";
 "Success rate" = "Success rate";
 "sec" = "sec";
+
+/* Build 46 */
+"No connection to the pump" = "No connection to the pump";
+"The pump did not answer" = "The pump did not answer";
+"Another error of the pump" = "Another error of the pump";
+"Another reason" = "Another reason";
+"Waited for the bolus" = "Waited for the bolus";
+"not an error" = "not an error";
+"Loops today" = "Loops today";
+"Successful" = "Successful";
+"Reason" = "Reason";
+"When" = "When";
+"without confirmation" = "without confirmation";
+"not finished" = "not finished";
+"The bolus is stopped" = "The bolus is stopped";
+"The pump answers again" = "The pump answers again";
+"Could not be stopped" = "Could not be stopped";
+"look at the pump how much was given" = "look at the pump how much was given";
+"given:" = "given:";
+"Seen" = "Seen";
+"The bolus is NOT stopped" = "The bolus is NOT stopped";
+"Stop it at the pump. iAPS goes on trying." = "Stop it at the pump. iAPS goes on trying.";
+"You wanted to stop it. Open iAPS." = "You wanted to stop it. Open iAPS.";
+"You wanted to stop it, but %@ of %@ U were given. Open iAPS." = "You wanted to stop it, but %@ of %@ U were given. Open iAPS.";
+"Bolus is not stopped" = "Bolus is not stopped";
+"Bolus is not stopped: reminds every 5 minutes until you open iAPS. Only when you have pressed Stop." = "Bolus is not stopped: reminds every 5 minutes until you open iAPS. Only when you have pressed Stop.";

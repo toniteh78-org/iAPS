@@ -149,9 +149,11 @@ extension DataTable {
                 }
 
                 DispatchQueue.main.async {
-                    let increments = self.settingsManager.preferences.bolusIncrement
-                    self.tdd = TotalDailyDose().totalDailyDose(self.provider.pumpHistory(), increment: Double(increments))
-                    self.insulinToday = TotalDailyDose().insulinToday(self.provider.pumpHistory(), increment: Double(increments))
+                    // As the pump counts it, see PumpCounter
+                    let history = self.provider.pumpHistory()
+                    let basal = self.provider.basalProfile()
+                    self.tdd = PumpCounter.shared.insulin(history, basal: basal)
+                    self.insulinToday = PumpCounter.shared.insulin(history, basal: basal, today: true)
                 }
             }
         }
