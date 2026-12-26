@@ -13,6 +13,20 @@ enum PumpFailure {
     /// Only the Dana gets a command again by itself
     static func isKnown(for pump: PumpManager?) -> Bool { pump is DanaKitPumpManager }
 
+    /// The Dana can be connected without ever answering. It then keeps this connection, and the next command is lost
+    /// on it too. Closed here, the next try starts with a new one.
+    /// Only after its own time has run out: with any other failure somebody else may be using the connection.
+    static func closeSilentConnection(of pump: PumpManager?, after error: Error) -> Bool {
+        guard let dana = pump as? DanaKitPumpManager,
+              case let .connection(reason)? = error as? PumpManagerError,
+              case let .noConnection(result)? = reason as? DanaKitPumpManagerError,
+              case .timeout = result,
+              dana.isBluetoothConnected
+        else { return false }
+        dana.disconnect()
+        return true
+    }
+
     init?(_ error: Error) {
         guard let pumpError = error as? PumpManagerError else { return nil }
 

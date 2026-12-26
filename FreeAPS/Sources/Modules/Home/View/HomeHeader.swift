@@ -45,12 +45,9 @@ struct HomeLoopStatus: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { timeline in
             let now = max(timeline.date, lastLoopDate)
-            HStack(spacing: 7) {
-                if closedLoop, isLooping {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Circle().fill(color(now)).frame(width: 11, height: 11)
-                }
+            HStack(spacing: 6) {
+                HomeLoopMark(color: color(now), isLooping: closedLoop && isLooping, lastLoopDate: lastLoopDate)
+                    .padding(.leading, -3)
                 Text(text(now))
                     .font(.system(size: 15, weight: .semibold))
                     .monospacedDigit()
@@ -83,6 +80,115 @@ struct HomeLoopStatus: View {
             return enactedSuggestion ?? suggestion
         }
         return suggestion
+    }
+}
+
+/// The dot of the loop. While a loop runs, an arc goes around it. It ends with a check mark only when the loop has
+/// succeeded, otherwise the arc fades and the dot stays. Always the same width, so the pill does not jump.
+private struct HomeLoopMark: View {
+    let color: Color
+    let isLooping: Bool
+    let lastLoopDate: Date
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var started: Date?
+    @State private var ended: Date?
+    @State private var succeeded: Date?
+
+    /// The success is told a moment after the end
+    private static let closing: TimeInterval = 0.3
+    private static let checked: TimeInterval = 1.2
+
+    var body: some View {
+        ZStack {
+            if let started {
+                TimelineView(.animation) { timeline in
+                    drawing(started, timeline.date)
+                }
+            } else {
+                dot(11)
+            }
+        }
+        .frame(width: 18, height: 18)
+        .onChange(of: isLooping, initial: true) { _, isRunning in
+            if isRunning {
+                started = Date()
+                ended = nil
+                succeeded = nil
+            } else if started != nil, ended == nil {
+                ended = Date()
+            }
+        }
+        .onChange(of: lastLoopDate) {
+            guard started != nil, succeeded == nil else { return }
+            let now = Date()
+            succeeded = now
+            if ended == nil { ended = now }
+        }
+        .task(id: ended) {
+            guard ended != nil else { return }
+            try? await Task.sleep(for: .seconds(Self.closing))
+            if succeeded != nil { try? await Task.sleep(for: .seconds(Self.checked)) }
+            guard !Task.isCancelled else { return }
+            started = nil
+        }
+    }
+
+    @ViewBuilder private func drawing(_ started: Date, _ now: Date) -> some View {
+        let sinceSuccess = succeeded.map { now.timeIntervalSince($0) - Self.closing } ?? -1
+        if sinceSuccess >= 0 {
+            check(sinceSuccess)
+        } else {
+            arc(now.timeIntervalSince(started), end: ended.map { now.timeIntervalSince($0) / Self.closing } ?? 0)
+        }
+    }
+
+    private func arc(_ time: TimeInterval, end: Double) -> some View {
+        let last = Self.smooth(end)
+        let shown = Self.smooth(time * 3) * (succeeded == nil ? 1 - last : 1)
+        let length = reduceMotion ? 0.36 : 0.3 + 0.12 * sin(time * 3)
+        let closed = succeeded == nil ? length : length * (1 - last) + last
+        let turn = reduceMotion ? 0 : time * 330
+        return ZStack {
+            dot(11 - 3.4 * shown)
+            Circle().stroke(color.opacity(0.18 * shown), lineWidth: 2.4)
+                .frame(width: 16, height: 16)
+            Circle().trim(from: 0, to: closed)
+                .stroke(color.opacity(shown), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                .frame(width: 16, height: 16)
+                .rotationEffect(.degrees(turn))
+        }
+    }
+
+    private func check(_ time: TimeInterval) -> some View {
+        // Goes back to the dot at the end
+        let back = Self.smooth((time - Self.checked + 0.2) * 5)
+        let size = 11 + 6 * Self.smooth(time * 5) * (1 - back)
+        return ZStack {
+            dot(size)
+            HomeLoopCheck().trim(from: 0, to: min(max(time * 4 - 0.4, 0), 1))
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .opacity(1 - back)
+        }
+    }
+
+    private func dot(_ size: Double) -> some View {
+        Circle().fill(color).frame(width: size, height: size)
+    }
+
+    private static func smooth(_ value: Double) -> Double {
+        let x = min(max(value, 0), 1)
+        return x * x * (3 - 2 * x)
+    }
+}
+
+private struct HomeLoopCheck: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.midX - 3.6, y: rect.midY + 0.2))
+            path.addLine(to: CGPoint(x: rect.midX - 1, y: rect.midY + 2.8))
+            path.addLine(to: CGPoint(x: rect.midX + 3.8, y: rect.midY - 2.4))
+        }
     }
 }
 

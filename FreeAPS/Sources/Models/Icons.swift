@@ -27,6 +27,12 @@ enum Icon_: String, CaseIterable, Identifiable {
     case appIcon22
     case appIcon23
     case appIcon24
+    case appIcon25
+    case appIcon26
+    case appIcon27
+    case appIcon28
+    case appIcon29
+    case appIcon30
     var id: String { rawValue }
 
     var preview: String {
@@ -55,6 +61,12 @@ enum Icon_: String, CaseIterable, Identifiable {
         case .appIcon22: "Image 22"
         case .appIcon23: "Image 23"
         case .appIcon24: "Image 24"
+        case .appIcon25: "Image 25"
+        case .appIcon26: "Image 26"
+        case .appIcon27: "Image 27"
+        case .appIcon28: "Image 28"
+        case .appIcon29: "Image 29"
+        case .appIcon30: "Image 30"
         }
     }
 }

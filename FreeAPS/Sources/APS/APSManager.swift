@@ -1078,10 +1078,14 @@ final class BaseAPSManager: APSManager, Injectable {
         let deliverAt: Date
         let onlyBolus: Bool
         let attempt: Int
+        let failure: PumpFailure
         let failedAt: Date
         let time: BackgroundTime
 
-        var delay: TimeInterval { Config.retryDelays[attempt] }
+        /// A pump which has gone silent needs a rest, one which was not reached does not
+        var delay: TimeInterval {
+            attempt > 0 && failure == .notSent ? Config.retryDelayNotSent : Config.retryDelays[attempt]
+        }
     }
 
     private func planPumpRetry(after error: Error, loopStart: Date, attempt: Int = 0) {
@@ -1102,12 +1106,19 @@ final class BaseAPSManager: APSManager, Injectable {
             deliverAt: deliverAt,
             onlyBolus: onlyBolus,
             attempt: attempt,
+            failure: failure,
             failedAt: Date(),
             time: BackgroundTime(name: "Pump retry") { [weak self] in
                 self?.cancelPumpRetry("no more time in the background")
             }
         )
         pumpRetry = retry
+        // Not while somebody gives insulin by hand
+        if verifyStatus() == nil, otherDeliveryDate <= loopStart,
+           PumpFailure.closeSilentConnection(of: pumpManager, after: pumpError)
+        {
+            debug(.apsManager, "Pump retry: the pump was connected but silent, connection closed")
+        }
         debug(
             .apsManager,
             "Pump retry \(attempt + 1): \(onlyBolus ? "SMB" : "temp basal") again in \(Int(retry.delay)) s, \(failure)"

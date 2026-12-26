@@ -1812,15 +1812,15 @@ extension RptText {
     static func pumpScreen(_ row: RptPumpRow, _ l: RptLang) -> String {
         guard showsScreen(row) else { return "" }
         let value = RptFmt.num(row.screen, 1, l)
-        return l.t("На екрана ѝ пише \(value) U. ", "Auf ihrem Display steht \(value) U. ", "Its screen shows \(value) U. ")
+        return l.t("На екрана ѝ пише \(value)\u{00A0}U. ", "Auf ihrem Display steht \(value)\u{00A0}U. ", "Its screen shows \(value)\u{00A0}U. ")
     }
 
     static func pumpDifference(_ difference: Double, _ l: RptLang) -> String {
         let value = RptFmt.num(abs(difference), 1, l)
         if difference == 0 { return l.t("Отчет показва същото", "Der Bericht zeigt dasselbe", "The report shows the same") }
         return difference < 0
-            ? l.t("Отчет е с \(value) U по-малко", "Der Bericht liegt \(value) U darunter", "The report is \(value) U lower")
-            : l.t("Отчет е с \(value) U повече", "Der Bericht liegt \(value) U darüber", "The report is \(value) U higher")
+            ? l.t("Отчет е с \(value)\u{00A0}U по-малко", "Der Bericht liegt \(value)\u{00A0}U darunter", "The report is \(value)\u{00A0}U lower")
+            : l.t("Отчет е с \(value)\u{00A0}U повече", "Der Bericht liegt \(value)\u{00A0}U darüber", "The report is \(value)\u{00A0}U higher")
     }
 
     static func pumpDays(_ c: RptPumpCompare, _ l: RptLang) -> String {
@@ -1832,11 +1832,11 @@ extension RptText {
     static func pumpSameDays(_ c: RptPumpCompare, _ l: RptLang) -> String {
         let all = RptFmt.num(c.averageReport, 1, l)
         let value = RptFmt.num(abs(c.averageDifference), 1, l)
-        let start = l.t("За същите дни Отчет е \(all) U, ", "An diesen Tagen zeigt der Bericht \(all) U, ", "On these days the report shows \(all) U, ")
+        let start = l.t("За същите дни Отчет е \(all)\u{00A0}U, ", "An diesen Tagen zeigt der Bericht \(all)\u{00A0}U, ", "On these days the report shows \(all)\u{00A0}U, ")
         if c.averageDifference == 0 { return start + l.t("същото", "dasselbe", "the same") }
         return start + (c.averageDifference < 0
-            ? l.t("с \(value) U по-малко", "\(value) U weniger", "\(value) U less")
-            : l.t("с \(value) U повече", "\(value) U mehr", "\(value) U more"))
+            ? l.t("с \(value)\u{00A0}U по-малко", "\(value)\u{00A0}U weniger", "\(value)\u{00A0}U less")
+            : l.t("с \(value)\u{00A0}U повече", "\(value)\u{00A0}U mehr", "\(value)\u{00A0}U more"))
     }
 
     static func manual(_ l: RptLang) -> String { l.t("Ръчни болуси", "Manuelle Boli", "Manual boluses") }
