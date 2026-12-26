@@ -1089,8 +1089,17 @@ final class BaseAPSManager: APSManager, Injectable {
     }
 
     private func planPumpRetry(after error: Error, loopStart: Date, attempt: Int = 0) {
-        guard settings.closedLoop, attempt < Config.retryDelays.count,
-              case let .pumpError(pumpError)? = error as? APSError,
+        guard settings.closedLoop, case let .pumpError(pumpError)? = error as? APSError else { return }
+
+        // After the last try too, or the next loop starts on the silent connection.
+        // Not while somebody gives insulin by hand
+        if verifyStatus() == nil, otherDeliveryDate <= loopStart,
+           PumpFailure.closeSilentConnection(of: pumpManager, after: pumpError)
+        {
+            debug(.apsManager, "Pump retry: the pump was connected but silent, connection closed")
+        }
+
+        guard attempt < Config.retryDelays.count,
               let failure = PumpFailure(pumpError),
               let deliverAt = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self)?.deliverAt
         else { return }
@@ -1113,12 +1122,6 @@ final class BaseAPSManager: APSManager, Injectable {
             }
         )
         pumpRetry = retry
-        // Not while somebody gives insulin by hand
-        if verifyStatus() == nil, otherDeliveryDate <= loopStart,
-           PumpFailure.closeSilentConnection(of: pumpManager, after: pumpError)
-        {
-            debug(.apsManager, "Pump retry: the pump was connected but silent, connection closed")
-        }
         debug(
             .apsManager,
             "Pump retry \(attempt + 1): \(onlyBolus ? "SMB" : "temp basal") again in \(Int(retry.delay)) s, \(failure)"
