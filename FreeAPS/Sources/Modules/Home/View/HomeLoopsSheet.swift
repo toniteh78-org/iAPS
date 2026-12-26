@@ -116,11 +116,7 @@ struct HomeLoopsSheet: View {
     private func summary(_ theme: AppTheme) -> some View {
         VStack(spacing: 10) {
             HStack {
-                Text(
-                    verbatim: NSLocalizedString("Successful", comment: "Loops") + " \(success.done) " +
-                        NSLocalizedString("of", comment: "") + " \(success.expected)"
-                )
-                .foregroundStyle(theme.label)
+                Text(verbatim: doneText).foregroundStyle(theme.label)
                 Spacer(minLength: 12)
                 Text(verbatim: success.percentText).fontWeight(.bold).foregroundStyle(success.textColor(theme))
             }
@@ -133,6 +129,11 @@ struct HomeLoopsSheet: View {
         .glassCard(22)
     }
 
+    private var doneText: String {
+        let of = NSLocalizedString("of", comment: "")
+        return NSLocalizedString("Successful", comment: "Loops") + " \(success.done) \(of) \(success.expected)"
+    }
+
     private func title(_ text: LocalizedStringKey, _ theme: AppTheme) -> some View {
         Text(text)
             .font(.system(size: 14, weight: .semibold))
@@ -142,32 +143,36 @@ struct HomeLoopsSheet: View {
     }
 
     private func reasons(_ theme: AppTheme) -> some View {
-        let counts = FailedLoop.Reason.allCases
-            .map { reason in (reason: reason, count: failed.filter { $0.reason == reason }.count) }
-            .filter { $0.count > 0 }
+        let found = FailedLoop.Reason.allCases.filter { reason in failed.contains { $0.reason == reason } }
 
         return VStack(spacing: 0) {
-            ForEach(counts, id: \.reason) { item in
+            ForEach(found, id: \.self) { reason in
                 HStack {
-                    Text(
-                        verbatim: item.reason.text +
-                            (item.reason == .bolus ? ", " + NSLocalizedString("not an error", comment: "Waited for the bolus") : "")
-                    )
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(theme.label)
+                    Text(verbatim: name(reason))
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(theme.label)
                     Spacer(minLength: 12)
-                    Text(verbatim: "\(item.count)")
+                    Text(verbatim: number(reason))
                         .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(item.reason == .bolus ? theme.secondary : theme.highText)
+                        .foregroundStyle(reason == .bolus ? theme.secondary : theme.highText)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(minHeight: 46)
-                if item.reason != counts.last?.reason { line(theme) }
+                if reason != found.last { line(theme) }
             }
         }
         .padding(.horizontal, 16)
         .glassCard(22)
+    }
+
+    private func name(_ reason: FailedLoop.Reason) -> String {
+        guard reason == .bolus else { return reason.text }
+        return reason.text + ", " + NSLocalizedString("not an error", comment: "Waited for the bolus")
+    }
+
+    private func number(_ reason: FailedLoop.Reason) -> String {
+        String(failed.filter { $0.reason == reason }.count)
     }
 
     private func times(_ theme: AppTheme) -> some View {

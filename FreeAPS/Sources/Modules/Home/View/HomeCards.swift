@@ -96,6 +96,13 @@ struct HomeTodayCard: View {
         .sheet(isPresented: $showsLoops) { HomeLoopsSheet(success: success, failed: failedLoops) }
     }
 
+    private func errorsText(_ success: LoopSuccess) -> String {
+        let text = success.errors.allSatisfy(\.reason.isPump) ?
+            NSLocalizedString("without confirmation", comment: "Loops which the pump did not confirm") :
+            NSLocalizedString("not finished", comment: "Loops")
+        return String(success.errors.count) + " " + text
+    }
+
     private func buttons(_ success: LoopSuccess, _ theme: AppTheme) -> some View {
         HStack(spacing: 8) {
             HomeCardButton(
@@ -108,11 +115,7 @@ struct HomeTodayCard: View {
             )
             if !success.errors.isEmpty {
                 HomeCardButton(
-                    title: "\(success.errors.count) " + (
-                        success.errors.allSatisfy(\.reason.isPump) ?
-                            NSLocalizedString("without confirmation", comment: "Loops which the pump did not confirm") :
-                            NSLocalizedString("not finished", comment: "Loops")
-                    ),
+                    title: errorsText(success),
                     systemImage: "exclamationmark.triangle.fill",
                     tint: theme.high,
                     color: theme.highText
