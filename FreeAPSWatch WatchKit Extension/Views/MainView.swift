@@ -309,7 +309,7 @@ struct MainView: View {
             list.append(Action(
                 id: "profile",
                 title: "Profile",
-                symbol: until == nil ? ActionSymbol.profile : ActionSymbol.profileActive,
+                symbol: ActionSymbol.profile,
                 color: WatchColor.profileButton,
                 until: until
             ) { state.isOverridesViewActive = true })

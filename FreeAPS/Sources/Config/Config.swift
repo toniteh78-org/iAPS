@@ -7,6 +7,8 @@ enum Config {
     static let loopIntervalFiveMinutes = 270.seconds.timeInterval // 4.5 minutes
     static let loopIntervalOneMinute = 50.seconds.timeInterval
     static let eхpirationInterval = 10.minutes.timeInterval
+    /// Between the temp basal and the SMB of the same loop, in seconds. Only for the Dana.
+    static let pauseBeforeBolus: TimeInterval = 3
     /// Second try after a broken conversation with the pump: how long after the failure, in seconds
     static let retryDelays: [TimeInterval] = [5, 30]
     /// The next one after half a minute without a connection. Nothing was sent, and iOS gives less than a minute.

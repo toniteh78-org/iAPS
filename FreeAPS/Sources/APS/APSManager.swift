@@ -1063,8 +1063,46 @@ final class BaseAPSManager: APSManager, Injectable {
 
         return basalPublisher
             .handleEvents(receiveOutput: { [weak self] _ in self?.isTempBasalDone = true })
-            .flatMap { bolusPublisher }
+            .flatMap { [weak self] _ -> AnyPublisher<Void, Error> in
+                guard let self, self.needsPauseBeforeBolus(suggested) else { return bolusPublisher }
+                return self.pauseBeforeBolus().flatMap { bolusPublisher }.eraseToAnyPublisher()
+            }
             .eraseToAnyPublisher()
+    }
+
+    // MARK: - Pause between temp basal and SMB
+
+    /// The Dana often does not answer when the SMB comes less than a second after the temp basal of the same loop.
+    /// Without a new temp basal there is nothing to wait for.
+    private func needsPauseBeforeBolus(_ suggested: Suggestion) -> Bool {
+        isDana && suggested.rate != nil && suggested.duration != nil && (suggested.units ?? 0) > 0
+    }
+
+    /// Nothing is calculated again. The bolus still makes its own checks afterwards, and it is not given
+    /// when in the meantime somebody gave insulin by hand, opened the loop, or iOS put iAPS to sleep.
+    private func pauseBeforeBolus() -> AnyPublisher<Void, Error> {
+        let start = Date()
+        debug(.apsManager, "SMB pause: \(Int(Config.pauseBeforeBolus)) s after the temp basal")
+
+        return Just(())
+            .delay(for: .seconds(Config.pauseBeforeBolus), scheduler: processQueue)
+            .setFailureType(to: Error.self)
+            .flatMap { [weak self] _ -> AnyPublisher<Void, Error> in
+                guard let self else { return Empty().eraseToAnyPublisher() }
+                if let reason = self.reasonAgainstBolus(pausedSince: start) {
+                    debug(.apsManager, "SMB pause: no SMB, \(reason)")
+                    return Fail(error: APSError.apsError(message: "SMB not enacted, \(reason)")).eraseToAnyPublisher()
+                }
+                return Just(()).setFailureType(to: Error.self).eraseToAnyPublisher()
+            }
+            .eraseToAnyPublisher()
+    }
+
+    private func reasonAgainstBolus(pausedSince start: Date) -> String? {
+        if Date().timeIntervalSince(start) > Config.pauseBeforeBolus + Config.retryTolerance { return "iAPS was asleep" }
+        if !settings.closedLoop { return "the loop is open" }
+        if otherDeliveryDate > start { return "insulin was changed by hand" }
+        return nil
     }
 
     // MARK: - Second try

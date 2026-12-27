@@ -15,10 +15,10 @@ enum WatchColor {
     static let old = Color(white: 0.47)
 
     // Deep colours, on which white text is easy to read: buttons with an action
-    static let insulinButton = Color(red: 0.08, green: 0.43, blue: 0.92)
-    static let carbsButton = Color(red: 0.87, green: 0.63, blue: 0)
-    static let profileButton = Color(red: 0.62, green: 0.24, blue: 0.86)
-    static let targetButton = Color(red: 0.08, green: 0.63, blue: 0.28)
+    static let insulinButton = ActionColor.bolus
+    static let carbsButton = ActionColor.food
+    static let profileButton = ActionColor.profile
+    static let targetButton = ActionColor.target
     static let pumpButton = Color(red: 0.12, green: 0.47, blue: 0.59)
 
     // Bright colours for numbers on black

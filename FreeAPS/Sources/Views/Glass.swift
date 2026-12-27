@@ -56,6 +56,8 @@ struct AppTheme {
     // Carbohydrates
     var carbs: Color { original ? .loopYellow : Color(240, 165, 0) }
     var carbsText: Color { original ? label : dark ? Color(255, 210, 90) : Color(120, 84, 0) }
+    /// The name under the button for a meal, yellow in every variant
+    var mealText: Color { dark ? Color(255, 210, 90) : Color(120, 84, 0) }
     var fatText: Color { original ? insulinText : dark ? Color(255, 170, 80) : Color(214, 118, 0) }
     var proteinText: Color { original ? inRangeText : dark ? Color(255, 125, 165) : Color(205, 62, 108) }
 

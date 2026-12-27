@@ -375,7 +375,7 @@ extension Home {
         private var activeRow: AnyView? {
             if let override = fetchedPercent.first, override.enabled {
                 return profileRow(
-                    systemImage: ActionSymbol.profileActive,
+                    systemImage: ActionSymbol.profile,
                     text: profileText(override),
                     combined: fetchedProfiles.contains { $0.id == override.succeeding } && override.succeeding != nil,
                     color: theme.profile,
@@ -971,26 +971,35 @@ extension Home {
             .overlay(alignment: .top) { Rectangle().fill(theme.line).frame(height: 0.6) }
         }
 
-        /// A tab with its name. In the vertical bar there is place only for the symbol.
+        /// A tab with its name: a white symbol on a coloured tile, like the buttons of the watch. What is running has
+        /// a ring around its tile. In the vertical bar there is place only for the symbol.
         private func tab<Symbol: View>(
             _ title: LocalizedStringKey,
             color: Color,
+            textColor: Color,
             active: Bool = false,
             action: @escaping () -> Void,
             @ViewBuilder symbol: () -> Symbol
         ) -> some View {
-            let shown: Color = usesBottomBar ? color : .primary
             let picture = symbol()
             return Button(action: action) {
                 VStack(spacing: 3) {
-                    picture
-                        .foregroundStyle(shown)
-                        .frame(width: 46, height: 30)
-                        .background { Capsule().fill(shown.opacity(active ? 0.18 : 0)) }
+                    if usesBottomBar {
+                        picture
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 30)
+                            .background { tile(color, active: active) }
+                            .frame(width: 46, height: 30)
+                    } else {
+                        picture
+                            .foregroundStyle(.primary)
+                            .frame(width: 46, height: 30)
+                            .background { Capsule().fill(Color.primary.opacity(active ? 0.18 : 0)) }
+                    }
                     if usesBottomBar {
                         Text(title)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(shown)
+                            .foregroundStyle(textColor)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
@@ -1000,18 +1009,42 @@ extension Home {
             }
         }
 
+        private func tile(_ color: Color, active: Bool) -> some View {
+            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            return shape
+                .fill(color)
+                .overlay {
+                    shape.fill(LinearGradient(
+                        stops: [.init(color: .white.opacity(0.22), location: 0), .init(color: .clear, location: 0.47)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                }
+                .shadow(color: .black.opacity(active ? 0 : 0.13), radius: 1, y: 1)
+                .overlay {
+                    if active {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(color, lineWidth: 2)
+                            .padding(-4)
+                            .shadow(color: color.opacity(0.6), radius: 5)
+                    }
+                }
+        }
+
         private func symbol(_ systemName: String) -> some View {
             Image(systemName: systemName)
                 .resizable()
                 .scaledToFit()
-                .fontWeight(.medium)
-                .frame(width: 23, height: 23)
+                .fontWeight(usesBottomBar ? .semibold : .medium)
+                .frame(width: usesBottomBar ? 20 : 23, height: usesBottomBar ? 20 : 23)
         }
 
         private func carbTabItem() -> some View {
-            tab("Meal", color: theme.high) { showAddCarbs(mode: .meal) } symbol: {
+            tab("Meal", color: ActionColor.food, textColor: theme.mealText) { showAddCarbs(mode: .meal) } symbol: {
                 symbol(ActionSymbol.food)
-                    .overlay(alignment: .topTrailing) { carbRequirementBadge.offset(x: 14, y: -7) }
+                    .overlay(alignment: .topTrailing) {
+                        carbRequirementBadge.offset(x: usesBottomBar ? 17 : 14, y: usesBottomBar ? -10 : -7)
+                    }
             }
             .contextMenu {
                 carbModeButton("Meal Presets", systemImage: "menucard", mode: .presets)
@@ -1039,14 +1072,14 @@ extension Home {
         private func bolusTabItem() -> some View {
             let bolusInProgress = state.bolusProgress != nil
 
-            return tab("Bolus", color: theme.insulin, active: bolusInProgress) {
+            return tab("Bolus", color: ActionColor.bolus, textColor: theme.insulinText, active: bolusInProgress) {
                 if bolusInProgress {
                     showBolusActiveAlert = true
                 } else {
                     state.showModal(for: .bolus(waitForSuggestion: state.useCalc, fetch: false))
                 }
             } symbol: {
-                symbol(bolusInProgress ? ActionSymbol.bolusActive : ActionSymbol.bolus)
+                symbol(ActionSymbol.bolus)
             }
             .confirmationDialog("Bolus already in Progress", isPresented: $showBolusActiveAlert) {
                 Button("Bolus already in Progress!", role: .destructive) {
@@ -1056,24 +1089,26 @@ extension Home {
         }
 
         private func manualTempTabItem() -> some View {
-            tab("Temp", color: theme.insulin) { state.showModal(for: .manualTempBasal) } symbol: {
+            tab("Temp", color: ActionColor.bolus, textColor: theme.insulinText) {
+                state.showModal(for: .manualTempBasal)
+            } symbol: {
                 Image("bolus1")
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 22, height: 22)
+                    .frame(width: usesBottomBar ? 20 : 22, height: usesBottomBar ? 20 : 22)
             }
         }
 
         private func profileTabItem(isOverride: Bool) -> some View {
-            tab("Profile", color: theme.profile, active: isOverride) {
+            tab("Profile", color: ActionColor.profile, textColor: theme.profileText, active: isOverride) {
                 if isOverride {
                     showCancelAlert.toggle()
                 } else {
                     state.showModal(for: .overrideProfilesConfig)
                 }
             } symbol: {
-                symbol(isOverride ? ActionSymbol.profileActive : ActionSymbol.profile)
+                symbol(ActionSymbol.profile)
             }
             .confirmationDialog("Cancel Profile Override", isPresented: $showCancelAlert) {
                 Button("Cancel Profile Override", role: .destructive) {
@@ -1091,7 +1126,7 @@ extension Home {
         }
 
         private func tempTargetTabItem(isTarget: Bool) -> some View {
-            tab("Target", color: theme.inRange, active: isTarget) {
+            tab("Target", color: ActionColor.target, textColor: theme.inRangeText, active: isTarget) {
                 if isTarget {
                     showCancelTTAlert.toggle()
                 } else {
@@ -1112,8 +1147,10 @@ extension Home {
         }
 
         private func settingsTabItem() -> some View {
-            tab("More", color: theme.settings) { state.showModal(for: .settings) } symbol: {
-                symbol("gearshape")
+            tab("More", color: ActionColor.settings, textColor: theme.settings) {
+                state.showModal(for: .settings)
+            } symbol: {
+                symbol(ActionSymbol.settings)
             }
         }
 
