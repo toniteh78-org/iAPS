@@ -365,9 +365,7 @@ struct MainView: View {
 
     private func actionLabel(_ action: Action, _ wordSize: CGFloat?) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: action.symbol)
-                .resizable()
-                .scaledToFit()
+            ActionPicture(name: action.symbol)
                 .fontWeight(.semibold)
                 .frame(width: wordSize == nil ? 23 : 17, height: wordSize == nil ? 23 : 17)
             VStack(spacing: -1) {

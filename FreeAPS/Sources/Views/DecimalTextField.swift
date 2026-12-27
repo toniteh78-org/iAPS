@@ -120,8 +120,13 @@ private final class BoxedTextField: UITextField {
     }
 
     override var intrinsicContentSize: CGSize {
-        let size = super.intrinsicContentSize
-        return CGSize(width: max(size.width + 2 * Self.margin + 4, isEditing ? 84 : 58), height: max(size.height + 10, 36))
+        // Only what is seen: the system also counts the hidden placeholder, so equal numbers got fields of unequal width
+        let shown = text.flatMap { $0.isEmpty ? nil : $0 } ?? placeholder ?? ""
+        let width = ceil((shown as NSString).size(withAttributes: [.font: font ?? UIFont.systemFont(ofSize: 17)]).width)
+        return CGSize(
+            width: max(width + 2 * Self.margin + 4, isEditing ? 84 : 58),
+            height: max(super.intrinsicContentSize.height + 10, 36)
+        )
     }
 
     override func textRect(forBounds bounds: CGRect) -> CGRect { bounds.insetBy(dx: Self.margin, dy: 0) }
@@ -233,7 +238,8 @@ struct DecimalTextFieldCore: UIViewRepresentable {
             if textField.isEnabled != isEnabled { textField.isEnabled = isEnabled }
         }
         textField.textColor = textColor
-        textField.textAlignment = textAlignment
+        // Without a field around it a number stands at the right, under the others
+        textField.textAlignment = isBoxed && !textField.isEnabled ? .right : textAlignment
         textField.keyboardType = keyboardType
         textField.autocapitalizationType = autocapitalizationType
         textField.autocorrectionType = autocorrectionType

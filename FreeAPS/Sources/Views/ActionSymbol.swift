@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The symbols of the main actions. This file belongs to the iPhone app and to the Apple Watch app, so that a change
 /// here changes both.
@@ -7,13 +6,42 @@ enum ActionSymbol {
     static let bolus = "syringe.fill"
     static let food = "fork.knife"
     static let profile = "person.fill"
-    static let target = existing("smallcircle.filled.circle.fill", or: "target")
+    /// Drawn by ActionPicture: a ring with a full dot
+    static let target = "target"
     static let settings = "gearshape.fill"
     static let watch = "applewatch"
+}
 
-    /// A symbol which the system does not know would leave an empty place
-    private static func existing(_ name: String, or other: String) -> String {
-        UIImage(systemName: name) == nil ? other : name
+/// The picture of a main action. The target is our own, all others are symbols of the system.
+struct ActionPicture: View {
+    let name: String
+    /// As text of this size, or else the picture fills its frame
+    var fontSize: CGFloat?
+
+    var body: some View {
+        if name == ActionSymbol.target {
+            TargetShape()
+                .fill(style: FillStyle(eoFill: true))
+                .aspectRatio(1, contentMode: .fit)
+                .frame(width: fontSize.map { $0 * 1.15 }, height: fontSize.map { $0 * 1.15 })
+        } else if let fontSize {
+            Image(systemName: name).font(.system(size: fontSize, weight: .semibold))
+        } else {
+            Image(systemName: name).resizable().scaledToFit()
+        }
+    }
+}
+
+/// A ring and a full dot in its middle, to be filled with the even-odd rule
+struct TargetShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        var path = Path()
+        for part in [0.467, 0.358, 0.213] {
+            let radius = side * CGFloat(part)
+            path.addEllipse(in: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: 2 * radius, height: 2 * radius))
+        }
+        return path
     }
 }
 

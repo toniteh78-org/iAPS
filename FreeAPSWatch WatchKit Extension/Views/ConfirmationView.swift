@@ -132,8 +132,7 @@ struct ConfirmationView: View {
     private var waiting: some View {
         ZStack {
             WaitingRing(color: subject?.color ?? .white)
-            Image(systemName: subject?.symbol ?? "ellipsis")
-                .font(.system(size: 26, weight: .semibold))
+            ActionPicture(name: subject?.symbol ?? "ellipsis", fontSize: 26)
                 .foregroundColor(subject?.color ?? .white)
         }
         .frame(width: 70, height: 70)

@@ -350,7 +350,10 @@ enum GeminiModel: String, AIModelBase, CaseIterable, Encodable {
 }
 
 enum ClaudeModel: String, AIModelBase, CaseIterable, Encodable {
-    // Current lineup (Claude models overview, Oct 2026)
+    // Current lineup (Claude models overview, Dec 2026)
+    case fable_5_2 = "claude-fable-5-2"
+    case opus_5_6 = "claude-opus-5-6"
+    case sonnet_5_6 = "claude-sonnet-5-6"
     case fable_5_1 = "claude-fable-5-1"
     case opus_5_5 = "claude-opus-5-5"
     case sonnet_5_5 = "claude-sonnet-5-5"
@@ -365,6 +368,9 @@ enum ClaudeModel: String, AIModelBase, CaseIterable, Encodable {
 
     var fast: Bool {
         switch self {
+        case .fable_5_2: false
+        case .opus_5_6: false
+        case .sonnet_5_6: false
         case .fable_5_1: false
         case .opus_5_5: false
         case .sonnet_5_5: false
@@ -382,9 +388,12 @@ enum ClaudeModel: String, AIModelBase, CaseIterable, Encodable {
     var deprecation: AIModelDeprecation? {
         switch self {
         case .fable_5_1,
+             .fable_5_2,
              .haiku_5_5,
              .opus_5_5,
-             .sonnet_5_5:
+             .opus_5_6,
+             .sonnet_5_5,
+             .sonnet_5_6:
             nil
         case .sonnet_4_5: .shutdown(2026, 11, 30)
         case .haiku_4_5: .noDate
@@ -398,9 +407,12 @@ enum ClaudeModel: String, AIModelBase, CaseIterable, Encodable {
     var temperature: Double? {
         switch self {
         case .fable_5_1,
+             .fable_5_2,
              .haiku_5_5,
              .opus_5_5,
-             .sonnet_5_5:
+             .opus_5_6,
+             .sonnet_5_5,
+             .sonnet_5_6:
             nil
         case .sonnet_4_5: 0.01
         case .sonnet_4_6: 0.01
@@ -415,11 +427,14 @@ enum ClaudeModel: String, AIModelBase, CaseIterable, Encodable {
     var effort: String? {
         switch self {
         case .fable_5_1,
+             .fable_5_2,
              .haiku_5_5,
              .opus_4_6,
              .opus_5_5,
+             .opus_5_6,
              .sonnet_4_6,
-             .sonnet_5_5:
+             .sonnet_5_5,
+             .sonnet_5_6:
             "low"
         case .sonnet_4_5: nil
         case .haiku_4_5: nil
@@ -428,6 +443,9 @@ enum ClaudeModel: String, AIModelBase, CaseIterable, Encodable {
 
     var displayName: String {
         switch self {
+        case .fable_5_2: "Fable 5.2"
+        case .opus_5_6: "Opus 5.6"
+        case .sonnet_5_6: "Sonnet 5.6"
         case .fable_5_1: "Fable 5.1"
         case .opus_5_5: "Opus 5.5"
         case .sonnet_5_5: "Sonnet 5.5"
@@ -441,6 +459,9 @@ enum ClaudeModel: String, AIModelBase, CaseIterable, Encodable {
 
     var defaultImageETA: TimeInterval {
         switch self {
+        case .fable_5_2: 90
+        case .opus_5_6: 70
+        case .sonnet_5_6: 55
         case .fable_5_1: 90
         case .opus_5_5: 70
         case .sonnet_5_5: 55
@@ -454,6 +475,9 @@ enum ClaudeModel: String, AIModelBase, CaseIterable, Encodable {
 
     var defaultTextETA: TimeInterval {
         switch self {
+        case .fable_5_2: 25
+        case .opus_5_6: 20
+        case .sonnet_5_6: 15
         case .fable_5_1: 25
         case .opus_5_5: 20
         case .sonnet_5_5: 15

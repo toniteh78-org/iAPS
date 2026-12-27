@@ -4,6 +4,7 @@ import SwiftUI
 
 struct FoodSearchView: View {
     @ObservedObject var state: FoodSearchStateModel
+    let offersBolus: Bool
     let onContinue: (FoodItemDetailed, UIImage?, Date?) -> Void
     let onSave: (FoodItemDetailed, UIImage?, Date?) -> Void
     let onHypoTreatment: ((FoodItemDetailed, UIImage?, Date?) -> Void)?
@@ -27,6 +28,7 @@ struct FoodSearchView: View {
     var body: some View {
         SearchResultsView(
             state: state,
+            offersBolus: offersBolus,
             onContinue: { totalMeal, selectedTime in
                 onContinue(totalMeal, state.aiAnalysisRequest?.image, selectedTime)
             },

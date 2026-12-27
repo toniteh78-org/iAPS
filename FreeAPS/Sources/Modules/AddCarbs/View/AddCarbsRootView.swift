@@ -130,6 +130,7 @@ extension AddCarbs {
         private var foodSearchView: some View {
             FoodSearchView(
                 state: foodSearchState,
+                offersBolus: offersBolus,
                 onContinue: { food, image, date in handleFoodContinue(food, image, date: date, to: .bolus) },
                 onSave: { food, image, date in handleFoodContinue(food, image, date: date, to: .save) },
                 onHypoTreatment: hypoHandler,
@@ -155,6 +156,10 @@ extension AddCarbs {
                 }
             )
         }
+
+        /// "Skip Bolus screen after carbs" leaves only the saving. As in the original not while a meal is changed, or
+        /// when it was opened from the bolus screen.
+        private var offersBolus: Bool { !state.skipBolus || override || editMode }
 
         private var hypoHandler: ((FoodItemDetailed, UIImage?, Date?) -> Void)? {
             guard state.id != nil,
@@ -485,7 +490,7 @@ extension AddCarbs {
                         color: green,
                         enabled: !empty && !isFinished
                     ) { finish(to: .save) }
-                    if state.carbs > 0 {
+                    if state.carbs > 0, offersBolus {
                         GlassAction(
                             title: NSLocalizedString("To the bolus", comment: "Button") + "  ›",
                             color: theme.insulin,

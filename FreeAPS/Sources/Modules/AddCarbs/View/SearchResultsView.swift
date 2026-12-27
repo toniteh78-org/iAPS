@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SearchResultsView: View {
     @ObservedObject var state: FoodSearchStateModel
+    let offersBolus: Bool
     let onContinue: (FoodItemDetailed, Date?) -> Void
     let onSave: (FoodItemDetailed, Date?) -> Void
     let onHypoTreatment: ((FoodItemDetailed, Date?) -> Void)?
@@ -194,7 +195,7 @@ struct SearchResultsView: View {
                 smallAction("Save the food", Color(red: 0.18, green: 0.62, blue: 0.33), .white, 0.88) {
                     onSave(createCombinedFoodItem(), selectedTime)
                 }
-                if state.searchResultsState.total(.carbs) > 0 {
+                if state.searchResultsState.total(.carbs) > 0, offersBolus {
                     smallAction("To the bolus", theme.insulin, theme.insulinText, 0.3) {
                         onContinue(createCombinedFoodItem(), selectedTime)
                     }
