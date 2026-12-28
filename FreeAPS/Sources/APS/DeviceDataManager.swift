@@ -115,6 +115,9 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
     private var sensorRestarted: Date?
     private var hasLoggedTransmitter = false
 
+    /// Counts the connections to the Dana, so that only the one which was started is looked at. Only used on processQueue.
+    private var pumpConnection = 0
+
     private let pluginManager = PluginManager()
 
     private var displayGlucoseUnitObservers = WeakSynchronizedSet<DisplayGlucoseUnitObserver>()
@@ -618,6 +621,27 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
         }
     }
 
+    // MARK: The pump connection
+
+    /// The Dana can be connected without ever answering. Its own time runs out only after 30 seconds, and iOS suspends
+    /// iAPS meanwhile. Only the connection is closed here: no loop and no dose comes from this.
+    private func watchPumpConnection(_ message: String) {
+        guard message.hasSuffix("Connected to pump!") else { return }
+        processQueue.async {
+            self.pumpConnection += 1
+            let connection = self.pumpConnection
+            self.processQueue.asyncAfter(deadline: .now() + Config.silentPumpLimit) {
+                guard connection == self.pumpConnection,
+                      PumpFailure.closeUnansweredConnection(of: self.pumpManager)
+                else { return }
+                debug(
+                    .deviceManager,
+                    "Pump connection: no answer for \(Int(Config.silentPumpLimit)) s, connection closed"
+                )
+            }
+        }
+    }
+
     // MARK: The sensor connection
 
     /// iOS often launches iAPS because the transmitter is sending. The value comes within seconds, so if there is
@@ -972,6 +996,7 @@ extension BaseDeviceDataManager: DeviceManagerDelegate {
     ) {
         debug(.deviceManager, "Device \(deviceIdentifier ?? "?") [\(type.rawValue)]: \(message)")
         PumpCounter.shared.read(message, pump: deviceIdentifier)
+        watchPumpConnection(message)
         completion?(nil)
     }
 }

@@ -37,7 +37,7 @@ class PeripheralManager: NSObject {
     // Handshake state. Scoped to this connection, since a PeripheralManager is created per connection
     private var pumpCheckSent = false
     private var encryptionModeSet = false
-    private var isConnectionFinished = false
+    private(set) var isConnectionFinished = false
 
     private var historyLog: [HistoryItem] = []
 
@@ -627,7 +627,8 @@ extension PeripheralManager {
 extension PeripheralManager {
     private func parseReceivedValue(_ receievedData: Data) {
         var data = receievedData
-        if !data.isEmpty, pumpManager.state.isConnected, encryptor.shouldDoSecondLevel() {
+        // The state of the pump manager can still be that of the previous connection
+        if !data.isEmpty, isConnectionFinished, encryptor.shouldDoSecondLevel() {
             log.debug("Second lvl decryption", type: .receive)
             data = encryptor.decodeSecondLevel(data: data)
         }

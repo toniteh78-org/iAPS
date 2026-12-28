@@ -17,6 +17,8 @@ enum Config {
     static let retryTolerance: TimeInterval = 15
     /// After this time a try which never ended does not hold up the loop any longer
     static let retryLimit = 6.minutes.timeInterval
+    /// A Dana which is well answers within 4 seconds after it is connected. After this time it is taken for silent.
+    static let silentPumpLimit: TimeInterval = 8
     /// Between two tries to stop a bolus, in seconds
     static let stopPause: TimeInterval = 5
     /// A stop without any answer counts as failed after this time

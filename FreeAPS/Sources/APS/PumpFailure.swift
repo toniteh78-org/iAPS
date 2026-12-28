@@ -27,6 +27,21 @@ enum PumpFailure {
         return true
     }
 
+    /// The same silence, seen before the time of the Dana has run out: connected, but the greeting is not finished.
+    /// No command can be on its way then, each of them waits for the end of the greeting. The Dana reports the closed
+    /// connection at once, so the next try or the loop starts sooner.
+    /// Not while the pump is being set up, and not in the continuous mode, which reports nothing.
+    static func closeUnansweredConnection(of pump: PumpManager?) -> Bool {
+        guard let dana = pump as? DanaKitPumpManager,
+              dana.isOnboarded,
+              !dana.state.isUsingContinuousMode,
+              dana.isBluetoothConnected,
+              !dana.state.isConnected
+        else { return false }
+        dana.disconnect()
+        return true
+    }
+
     init?(_ error: Error) {
         guard let pumpError = error as? PumpManagerError else { return nil }
 
