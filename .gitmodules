@@ -26,10 +26,6 @@
 [submodule "NightscoutRemoteCGM"]
 	path = NightscoutRemoteCGM
 	url = https://github.com/Artificial-Pancreas/NightscoutRemoteCGM.git
-[submodule "DanaKit"]
-	path = DanaKit
-	url = https://github.com/Artificial-Pancreas/DanaKit
-	branch = dev
 [submodule "MedtrumKit"]
 	path = MedtrumKit
 	url = https://github.com/Artificial-Pancreas/MedtrumKit.git

@@ -1,0 +1,43 @@
+import LoopKitUI
+import SwiftUI
+
+struct DanaKitSetupCompleteView: View {
+    var finish: (() -> Void)?
+    var friendlyPumpModelName: String
+    var imageName: String
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            VStack(alignment: .leading) {
+                Text(String(
+                    format: String(localized: "Your %@ is ready to be used!", comment: "Dana setup complete"),
+                    friendlyPumpModelName
+                ))
+
+                HStack {
+                    Spacer()
+                    Image(danaImage: imageName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 200)
+                    Spacer()
+                }
+                .padding(.vertical)
+
+                Text(
+                    "Note: You Dana pump has a special setting which allows you to silence your Dana pump beeps. To enable this, please contact your Dana distributor",
+                    comment: "Dana setup SMB setting"
+                )
+            }
+            .padding(.horizontal)
+            Spacer()
+
+            ContinueButton(
+                text: String(localized: "Finish", comment: "Text for finish button"),
+                action: { finish?() }
+            )
+        }
+        .edgesIgnoringSafeArea(.bottom)
+        .navigationBarHidden(false)
+    }
+}
