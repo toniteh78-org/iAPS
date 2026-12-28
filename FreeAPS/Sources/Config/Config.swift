@@ -19,6 +19,10 @@ enum Config {
     static let retryLimit = 6.minutes.timeInterval
     /// A Dana which is well answers within 4 seconds after it is connected. After this time it is taken for silent.
     static let silentPumpLimit: TimeInterval = 8
+    /// The clock of the pump is not set this close to midnight, when the pump starts its new day
+    static let clockAwayFromMidnight = 10.minutes.timeInterval
+    /// So often the clock of the pump is tried on one day, until it is set
+    static let clockTries = 6
     /// Between two tries to stop a bolus, in seconds
     static let stopPause: TimeInterval = 5
     /// A stop without any answer counts as failed after this time

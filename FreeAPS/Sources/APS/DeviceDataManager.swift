@@ -22,6 +22,11 @@ protocol DeviceDataManager {
     var pumpName: CurrentValueSubject<String, Never> { get }
     var pumpExpiresAtDate: CurrentValueSubject<Date?, Never> { get }
     var recommendsLoop: AnyPublisher<Void, Never> { get }
+    /// The pump took a connection only after nobody waited for it any more
+    var pumpCalledLate: PassthroughSubject<Void, Never> { get }
+
+    /// Reads the pump before a loop which does not come from a new glucose value
+    func readPump(completion: @escaping () -> Void)
 
     // notify device manager when the app becomes active
     func didBecomeActive()
@@ -114,6 +119,8 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
     /// When the sensor connection was started again. Only used on processQueue.
     private var sensorRestarted: Date?
     private var hasLoggedTransmitter = false
+
+    let pumpCalledLate = PassthroughSubject<Void, Never>()
 
     /// Counts the connections to the Dana, so that only the one which was started is looked at. Only used on processQueue.
     private var pumpConnection = 0
@@ -351,6 +358,10 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
         }
 
         return Manager.init(rawState: rawState) as? PumpManagerUI
+    }
+
+    func readPump(completion: @escaping () -> Void) {
+        updatePumpData(completion: completion)
     }
 
     private func updatePumpData(completion: @escaping () -> Void) {
@@ -626,6 +637,11 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
     /// The Dana can be connected without ever answering. Its own time runs out only after 30 seconds, and iOS suspends
     /// iAPS meanwhile. Only the connection is closed here: no loop and no dose comes from this.
     private func watchPumpConnection(_ message: String) {
+        // The Dana gives this connection back at once, but now the pump can be reached
+        if message.contains("No connection callback found") {
+            pumpCalledLate.send()
+            return
+        }
         guard message.hasSuffix("Connected to pump!") else { return }
         processQueue.async {
             self.pumpConnection += 1

@@ -74,6 +74,30 @@ enum PumpFailure {
     }
 }
 
+/// The clock of the Dana. Its own try after midnight is always refused, because it still reads the pump at that moment,
+/// and it does not try again before the next night.
+enum PumpClock {
+    /// Only when the user has left the nightly synchronization of the Dana switched on
+    static func canBeSet(for pump: PumpManager?) -> Bool {
+        guard let dana = pump as? DanaKitPumpManager else { return false }
+        return dana.isOnboarded && !dana.state.isUsingContinuousMode && dana.state.allowAutomaticTimeSync
+    }
+
+    /// How far the pump was ahead of the phone when it was last read, in seconds
+    static func difference(for pump: PumpManager?) -> TimeInterval? {
+        guard let state = (pump as? DanaKitPumpManager)?.state,
+              let pumpTime = state.pumpTime,
+              let readAt = state.pumpTimeSyncedAt
+        else { return nil }
+        return pumpTime.timeIntervalSince(readAt)
+    }
+
+    static func set(for pump: PumpManager?, completion: @escaping (Error?) -> Void) {
+        guard let dana = pump as? DanaKitPumpManager else { return }
+        dana.syncPumpTime(completion: completion)
+    }
+}
+
 /// Time from iOS to finish something in the background. It is always given back, also when it runs out.
 final class BackgroundTime {
     @SyncAccess private var id: UIBackgroundTaskIdentifier = .invalid

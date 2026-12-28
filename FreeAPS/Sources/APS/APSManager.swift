@@ -122,6 +122,14 @@ final class BaseAPSManager: APSManager, Injectable {
     @SyncAccess private var pumpRetryStarted: Date? = nil
     /// The temp basal of the last loop is set, only its SMB can be missing
     @SyncAccess private var isTempBasalDone = false
+    /// The start of the last loop, when it failed because the pump did not take any connection. Nothing was sent then.
+    @SyncAccess private var unreachedLoop: Date? = nil
+    /// The last loop came from a late call of the pump and not from a new glucose value
+    @SyncAccess private var isLoopAfterLateCall = false
+    /// The day on which the clock of the pump was last set, and the tries of today
+    @Persisted(key: "pumpClockSetDate") private var pumpClockSetDate: Date = .distantPast
+    @SyncAccess private var pumpClockTryDay: Date = .distantPast
+    @SyncAccess private var pumpClockTries = 0
     /// When something else than the loop has last given or changed insulin
     @SyncAccess private var otherDeliveryDate: Date = .distantPast
 
@@ -197,6 +205,13 @@ final class BaseAPSManager: APSManager, Injectable {
             .store(in: &lifetime)
         pumpManager?.addStatusObserver(self, queue: processQueue)
 
+        deviceDataManager.pumpCalledLate
+            .receive(on: processQueue)
+            .sink { [weak self] in
+                self?.pumpHasCalledLate()
+            }
+            .store(in: &lifetime)
+
         deviceDataManager.errorSubject
             .receive(on: processQueue)
             .map { APSError.pumpError($0) }
@@ -238,11 +253,13 @@ final class BaseAPSManager: APSManager, Injectable {
     }
 
     // Loop entry point
-    private func loop() {
+    private func loop(afterLateCall: Bool = false) {
         // check the last start of looping is more the loopInterval but the previous loop was completed
         if lastLoopDate > lastStartLoopDate {
-            let loopInterval = settingsManager.settings.allowOneMinuteLoop ? Config.loopIntervalOneMinute : Config
-                .loopIntervalFiveMinutes
+            // A loop after a late call comes between two glucose values: the next value is not turned away for it
+            let loopInterval = settingsManager.settings.allowOneMinuteLoop || isLoopAfterLateCall
+                ? Config.loopIntervalOneMinute
+                : Config.loopIntervalFiveMinutes
             guard Date().timeIntervalSince(lastStartLoopDate) >= loopInterval else {
                 debug(.apsManager, "too close to do a loop : \(lastStartLoopDate)")
                 return
@@ -274,6 +291,8 @@ final class BaseAPSManager: APSManager, Injectable {
         FootprintLog.log("loop start")
 
         lastStartLoopDate = Date()
+        isLoopAfterLateCall = afterLateCall
+        unreachedLoop = nil
 
         var previousLoop = [LoopStatRecord]()
         var interval: Double?
@@ -349,12 +368,14 @@ final class BaseAPSManager: APSManager, Injectable {
 //            }
             processError(apsError)
             loopStats(loopStatRecord: loopStatRecord, error: apsError)
+            noteUnreachedLoop(start: loopStatRecord.start, after: apsError)
             planPumpRetry(after: apsError, loopStart: loopStatRecord.start)
         } else {
             debug(.apsManager, "Loop succeeded")
             lastLoopDate = Date()
             lastError.send(nil)
             loopStats(loopStatRecord: loopStatRecord, error: nil)
+            setPumpClockIfQuiet()
         }
 
         if settings.closedLoop {
@@ -1192,6 +1213,7 @@ final class BaseAPSManager: APSManager, Injectable {
                 switch completion {
                 case .finished:
                     debug(.apsManager, "Pump retry \(retry.attempt + 1): succeeded \(seconds) s after the failure")
+                    self.unreachedLoop = nil
                     self.lastLoopDate = Date()
                     self.lastError.send(nil)
                     self.markLoopAsSucceeded(start: retry.loopStart)
@@ -1201,6 +1223,7 @@ final class BaseAPSManager: APSManager, Injectable {
                         .apsManager,
                         "Pump retry \(retry.attempt + 1): failed after \(seconds) s: \(error.localizedDescription)"
                     )
+                    self.noteUnreachedLoop(start: retry.loopStart, after: error)
                     self.planPumpRetry(after: error, loopStart: retry.loopStart, attempt: retry.attempt + 1)
                 }
             } receiveValue: {}
@@ -1238,6 +1261,98 @@ final class BaseAPSManager: APSManager, Injectable {
             record.error = nil
             record.end = Date()
             try? self.coredataContext.save()
+        }
+    }
+
+    // MARK: - Late call of the pump
+
+    /// Only when nothing was sent. After a command without an answer the pump may have got the bolus.
+    private func noteUnreachedLoop(start: Date, after error: Error) {
+        guard case let .pumpError(pumpError)? = error as? APSError, PumpFailure(pumpError) == .notSent else {
+            unreachedLoop = nil
+            return
+        }
+        unreachedLoop = start
+    }
+
+    /// The Dana sometimes takes no connection for half a minute and then one some minutes later, when nobody waits for it
+    /// any more. This wakes iAPS. Instead of waiting for the next glucose value the pump is read and a new loop starts.
+    /// The old recommendation is not sent: everything is calculated again.
+    private func pumpHasCalledLate() {
+        guard let failed = unreachedLoop else { return }
+        if let reason = reasonAgainstLateLoop(failed) {
+            debug(.apsManager, "Late call of the pump: no loop, \(reason)")
+            return
+        }
+
+        debug(.apsManager, "Late call of the pump: a new loop, the last one failed \(Int(Date().timeIntervalSince(failed))) s ago")
+        let time = BackgroundTime(name: "Late call of the pump") {}
+        // The Dana first closes the connection which came too late
+        processQueue.asyncAfter(deadline: .now() + Config.retryDelayNotSent) { [weak self] in
+            guard let self else { return time.end() }
+            if let reason = self.reasonAgainstLateLoop(failed) {
+                debug(.apsManager, "Late call of the pump: no loop, \(reason)")
+                return time.end()
+            }
+            self.deviceDataManager.readPump { [weak self] in
+                guard let self else { return time.end() }
+                self.processQueue.async {
+                    defer { time.end() }
+                    if let reason = self.reasonAgainstLateLoop(failed) {
+                        debug(.apsManager, "Late call of the pump: no loop, \(reason)")
+                        return
+                    }
+                    self.loop(afterLateCall: true)
+                }
+            }
+        }
+    }
+
+    private func reasonAgainstLateLoop(_ failed: Date) -> String? {
+        if !settings.closedLoop { return "the loop is open" }
+        if appCoordinator.isLooping.value || lastStartLoopDate > failed { return "a new loop has started" }
+        if unreachedLoop == nil { return "the last loop is done" }
+        if pumpRetry != nil || pumpRetryStarted != nil { return "the second try is on its way" }
+        if otherDeliveryDate > failed { return "insulin was changed by hand" }
+        if activeBolusView() { return "the bolus view is open" }
+        return verifyStatus()?.localizedDescription
+    }
+
+    // MARK: - Clock of the pump
+
+    /// Once a day, after a loop which had nothing to send, so that it never stands in the way of insulin.
+    /// When it does not work, the next quiet loop tries again.
+    private func setPumpClockIfQuiet() {
+        let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
+        guard pumpClockSetDate < today,
+              now.timeIntervalSince(today) >= Config.clockAwayFromMidnight,
+              Calendar.current.startOfDay(for: now.addingTimeInterval(Config.clockAwayFromMidnight)) == today,
+              PumpClock.canBeSet(for: pumpManager),
+              let suggested = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self),
+              suggested.rate == nil, suggested.units == nil,
+              pumpRetry == nil, pumpRetryStarted == nil,
+              !activeBolusView(), verifyStatus() == nil
+        else { return }
+
+        if pumpClockTryDay != today {
+            pumpClockTryDay = today
+            pumpClockTries = 0
+        }
+        guard pumpClockTries < Config.clockTries else { return }
+        pumpClockTries += 1
+
+        let difference = PumpClock.difference(for: pumpManager).map { String(format: "%.0f", $0) } ?? "?"
+        debug(.apsManager, "Pump clock: try \(pumpClockTries), difference before \(difference) s")
+        let time = BackgroundTime(name: "Pump clock") {}
+        PumpClock.set(for: pumpManager) { [weak self] error in
+            defer { time.end() }
+            if let error {
+                debug(.apsManager, "Pump clock: not set, \(error.localizedDescription)")
+                return
+            }
+            self?.pumpClockSetDate = Date()
+            debug(.apsManager, "Pump clock: set")
         }
     }
 
