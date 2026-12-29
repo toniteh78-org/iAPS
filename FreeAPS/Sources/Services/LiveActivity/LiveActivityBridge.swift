@@ -51,7 +51,8 @@ extension LiveActivityAttributes.ContentState {
         watchEventual: Bool,
         chartLowThreshold: Int,
         chartHighThreshold: Int,
-        transparency: Double
+        transparency: Double,
+        strip: LiveActivityAttributes.Strip?
     ) {
         guard let glucose = bg?.glucose else {
             return nil
@@ -124,7 +125,8 @@ extension LiveActivityAttributes.ContentState {
             chartLowThreshold: Int16(clamping: chartLowThreshold),
             chartHighThreshold: Int16(clamping: chartHighThreshold),
             glucose: glucose,
-            transparency: transparency
+            transparency: transparency,
+            strip: strip
         )
     }
 }
@@ -200,6 +202,13 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
             queue: nil
         ) { _ in
             self.forceActivityUpdate()
+        }
+
+        // The strip goes or comes at once, also when it was answered from a notification
+        for name in [Notification.Name.cannulaDidChange, .carbsDidPostpone] {
+            Foundation.NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                self.forceActivityUpdate(force: true)
+            }
         }
 
         knownSettings = settings
@@ -450,7 +459,49 @@ extension LiveActivityBridge: SuggestionObserver, EnactedSuggestionObserver, Pum
             watchEventual: settings.liveActivityWatchEventual,
             chartLowThreshold: Int(settings.low),
             chartHighThreshold: Int(settings.high),
-            transparency: settings.liveActivityTransparency
+            transparency: settings.liveActivityTransparency,
+            strip: strip(for: suggestion, last: glucose.first, before: prev, loopDate: loopDate)
         )
+    }
+
+    /// One at a time: the needed carbs, then a loop which is missing, then the cannula
+    private func strip(
+        for suggestion: Suggestion, last: Readings?, before: Readings?, loopDate: Date
+    ) -> LiveActivityAttributes.Strip? {
+        if settings.carbsRequiredAlert, !CarbsPause.isOn,
+           let carbs = suggestion.carbsReq, carbs >= settings.carbsRequiredThreshold
+        {
+            let change = Int(last?.glucose ?? 0) - Int(before?.glucose ?? 0)
+            return LiveActivityAttributes.Strip(
+                kind: .carbs,
+                title: String(
+                    format: NSLocalizedString("Eat %d g", comment: "Carbs required"), Int(truncating: carbs as NSNumber)
+                ),
+                detail: change < 0 ? NSLocalizedString("falling", comment: "The glucose") :
+                    change > 0 ? NSLocalizedString("rising", comment: "The glucose") : ""
+            )
+        }
+
+        let minutes = Date().timeIntervalSince(loopDate) / 60
+        if settings.closedLoop, minutes >= 20, minutes < 24 * 60 {
+            return LiveActivityAttributes.Strip(
+                kind: .loop,
+                title: NSLocalizedString("No loop", comment: "Live activity"),
+                detail: minutes < 120 ? "\(Int(minutes)) " + NSLocalizedString("min", comment: "Short form for minutes") :
+                    RptCannula.lateText(Int(minutes / 60))
+            )
+        }
+
+        let cannula = RptCannula.shared
+        if cannula.isCalling, let due = cannula.due {
+            let late = Int(Date().timeIntervalSince(due) / 3600)
+            return LiveActivityAttributes.Strip(
+                kind: .cannulaOver,
+                title: NSLocalizedString("Cannula", comment: ""),
+                detail: late > 0 ?
+                    String(format: NSLocalizedString("late %@", comment: "The cannula"), RptCannula.lateText(late)) : ""
+            )
+        }
+        return nil
     }
 }

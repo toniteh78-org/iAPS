@@ -25,6 +25,8 @@ struct LiveActivityAttributes: ActivityAttributes {
         var glucose: Int16? = nil
         /// How transparent the card on the lock screen is, 0 ... 1. Optional for the same reason.
         var transparency: Double? = nil
+        /// The strip at the bottom of the card, only the most important one. Optional for the same reason.
+        var strip: Strip? = nil
 
         func withoutPredictions() -> ContentState {
             ContentState(
@@ -47,9 +49,17 @@ struct LiveActivityAttributes: ActivityAttributes {
                 chartLowThreshold: chartLowThreshold,
                 chartHighThreshold: chartHighThreshold,
                 glucose: glucose,
-                transparency: transparency
+                transparency: transparency,
+                strip: strip
             )
         }
+    }
+
+    /// Stays until its reason is gone or the user has postponed it
+    struct Strip: Codable, Hashable {
+        let kind: AlertKind
+        let title: String
+        let detail: String
     }
 
     struct ValueSeries: Codable, Hashable {

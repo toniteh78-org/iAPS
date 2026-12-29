@@ -122,9 +122,13 @@ final class BaseAPSManager: APSManager, Injectable {
     @SyncAccess private var pumpRetryStarted: Date? = nil
     /// The temp basal of the last loop is set, only its SMB can be missing
     @SyncAccess private var isTempBasalDone = false
+    /// The loop which is running. A new one takes its place, and a late answer to the old one is not heard any more.
+    @SyncAccess private var loopRun: AnyCancellable? = nil
+    /// Its number, so that the watch over an old loop never ends a new one
+    @SyncAccess private var loopNumber = 0
     /// The start of the last loop, when it failed because the pump did not take any connection. Nothing was sent then.
     @SyncAccess private var unreachedLoop: Date? = nil
-    /// The last loop came from a late call of the pump and not from a new glucose value
+    /// The last loop came from the pump, by a late call or after an unanswered SMB, and not from a new glucose value
     @SyncAccess private var isLoopAfterLateCall = false
     /// The day on which the clock of the pump was last set, and the tries of today
     @Persisted(key: "pumpClockSetDate") private var pumpClockSetDate: Date = .distantPast
@@ -253,10 +257,10 @@ final class BaseAPSManager: APSManager, Injectable {
     }
 
     // Loop entry point
-    private func loop(afterLateCall: Bool = false) {
+    private func loop(betweenValues: Bool = false) {
         // check the last start of looping is more the loopInterval but the previous loop was completed
         if lastLoopDate > lastStartLoopDate {
-            // A loop after a late call comes between two glucose values: the next value is not turned away for it
+            // A loop which the pump has asked for comes between two glucose values: the next value is not turned away for it
             let loopInterval = settingsManager.settings.allowOneMinuteLoop || isLoopAfterLateCall
                 ? Config.loopIntervalOneMinute
                 : Config.loopIntervalFiveMinutes
@@ -291,7 +295,7 @@ final class BaseAPSManager: APSManager, Injectable {
         FootprintLog.log("loop start")
 
         lastStartLoopDate = Date()
-        isLoopAfterLateCall = afterLateCall
+        isLoopAfterLateCall = betweenValues
         unreachedLoop = nil
 
         var previousLoop = [LoopStatRecord]()
@@ -316,8 +320,10 @@ final class BaseAPSManager: APSManager, Injectable {
         )
 
         appCoordinator.isLooping.send(true)
+        isTempBasalDone = false
+        watchLoop(start: loopStatRecord.start)
 
-        determineBasal()
+        loopRun = determineBasal()
             .replaceEmpty(with: false)
             .flatMap { [weak self] success -> AnyPublisher<Void, Error> in
                 guard let self = self, success else {
@@ -350,7 +356,62 @@ final class BaseAPSManager: APSManager, Injectable {
                     self.loopCompleted(loopStatRecord: loopStatRecord)
                 }
             } receiveValue: {}
-            .store(in: &lifetime)
+    }
+
+    // MARK: - A loop which does not end
+
+    /// When the pump never answers, the loop would wait for it until iAPS is started again. By the clock, so that the
+    /// time in which iAPS sleeps counts too.
+    private func watchLoop(start: Date) {
+        loopNumber += 1
+        let number = loopNumber
+        processQueue.asyncAfter(wallDeadline: .now() + Config.loopLimit) { [weak self] in
+            guard let self, self.isStuck(number) else { return }
+            // Just woken up: the answer may be on its way
+            let slept = Date().timeIntervalSince(start) > Config.loopLimit + 5
+            guard slept else { return self.endStuckLoop(number, start: start) }
+            self.processQueue.asyncAfter(deadline: .now() + Config.loopLimitAfterSleep) { [weak self] in
+                self?.endStuckLoop(number, start: start)
+            }
+        }
+    }
+
+    private func isStuck(_ number: Int) -> Bool { number == loopNumber && appCoordinator.isLooping.value }
+
+    /// The loop counts as failed and the next one can start. Nothing is sent again.
+    private func endStuckLoop(_ number: Int, start: Date) {
+        guard isStuck(number) else { return }
+        loopRun?.cancel()
+        loopRun = nil
+        warning(.apsManager, "Stuck loop: no end after \(Int(Date().timeIntervalSince(start))) s, it is ended now")
+        let time = BackgroundTime(name: "Stuck loop") {}
+
+        let end = { [weak self] in
+            defer { time.end() }
+            guard let self, self.isStuck(number) else { return }
+            var record = LoopStats(start: start, loopStatus: "Starting", interval: nil)
+            let now = Date()
+            let error = APSError.apsError(message: "The loop did not end, no answer")
+            record.end = now
+            record.duration = self.roundDouble((now - start).timeInterval / 60, 2)
+            record.loopStatus = error.localizedDescription
+            self.loopCompleted(error: error, loopStatRecord: record)
+        }
+
+        guard isDana, pumpManager?.status.pumpStatus.bolusing != true else { return end() }
+        PumpFailure.closeStuckConnection(of: pumpManager)
+
+        let units = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self)?.units ?? 0
+        guard isTempBasalDone, settings.closedLoop, units > 0 else { return end() }
+
+        // It was waiting for an SMB. The pump is read first, so the next loop knows whether it was given.
+        processQueue.asyncAfter(deadline: .now() + Config.retryDelayNotSent) { [weak self] in
+            guard let self, self.isStuck(number) else { return time.end() }
+            PumpFailure.readNow(self.pumpManager, on: self.processQueue) { isRead in
+                debug(.apsManager, "Stuck loop: it waited for an SMB, pump \(isRead ? "read" : "not reached")")
+                end()
+            }
+        }
     }
 
     // Loop exit point
@@ -1158,16 +1219,17 @@ final class BaseAPSManager: APSManager, Injectable {
             debug(.apsManager, "Pump retry: the pump was connected but silent, connection closed")
         }
 
-        guard attempt < Config.retryDelays.count,
-              let failure = PumpFailure(pumpError),
-              let deliverAt = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self)?.deliverAt
-        else { return }
-
         let onlyBolus = isTempBasalDone
+        guard let failure = PumpFailure(pumpError) else { return }
         guard failure == .notSent || !onlyBolus else {
             debug(.apsManager, "Pump retry: none, the pump may have got the bolus")
+            checkUnansweredBolus(loopStart: loopStart)
             return
         }
+
+        guard attempt < Config.retryDelays.count,
+              let deliverAt = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self)?.deliverAt
+        else { return }
 
         let retry = PumpRetry(
             loopStart: loopStart,
@@ -1264,6 +1326,93 @@ final class BaseAPSManager: APSManager, Injectable {
         }
     }
 
+    // MARK: - An SMB without an answer
+
+    /// The pump did not answer to the SMB, so nobody knows whether it was given. The old command is never sent again.
+    /// When the SMB would be over, the pump is read. If its counter and its reservoir have not moved at all and its history
+    /// has no new bolus, nothing was given, and a new loop calculates everything again instead of waiting for the next
+    /// glucose value. In any other case nothing happens here. Once after a glucose value.
+    private func checkUnansweredBolus(loopStart: Date) {
+        let failedAt = Date()
+        guard !isLoopAfterLateCall else {
+            debug(.apsManager, "Unanswered SMB: not checked, this loop was already the second one")
+            return
+        }
+        guard isDana, let pump = pumpManager,
+              let units = storage.retrieve(OpenAPS.Enact.suggested, as: Suggestion.self)?.units, units > 0,
+              let before = PumpCounter.shared.latest, before.reservoir != nil, before.date > loopStart
+        else {
+            debug(.apsManager, "Unanswered SMB: not checked, the counter before it is not known")
+            return
+        }
+        let pumpUnits = Double(units) / max(concentration.concentration, 0.1)
+        // The counter and the reservoir are shown in steps of 0.1, a smaller SMB could be missed in them
+        guard pumpUnits > 0.099 else {
+            debug(.apsManager, "Unanswered SMB: not checked, \(units) U is too small to be seen in the counter")
+            return
+        }
+        let length = pump.estimatedDuration(toBolus: pumpUnits)
+        let wait = length + Config.bolusCheckRest
+        guard wait <= Config.bolusCheckLimit else {
+            debug(.apsManager, "Unanswered SMB: not checked, it would take \(Int(length)) s")
+            return
+        }
+
+        debug(.apsManager, "Unanswered SMB: \(units) U, the pump is read in \(Int(wait)) s")
+        let time = BackgroundTime(name: "Unanswered SMB") {}
+        processQueue.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self else { return time.end() }
+            if let reason = self.reasonAgainstNewLoop(after: loopStart) {
+                debug(.apsManager, "Unanswered SMB: not checked, \(reason)")
+                return time.end()
+            }
+            PumpFailure.readNow(self.pumpManager, on: self.processQueue) { [weak self] isRead in
+                guard let self else { return time.end() }
+                guard isRead else {
+                    debug(.apsManager, "Unanswered SMB: the pump was not reached, nothing is sent")
+                    return time.end()
+                }
+                // The history and the counter are written on other queues
+                self.processQueue.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    defer { time.end() }
+                    self?.loopAfterUnansweredBolus(loopStart: loopStart, failedAt: failedAt, before: before)
+                }
+            }
+        }
+    }
+
+    private func loopAfterUnansweredBolus(
+        loopStart: Date,
+        failedAt: Date,
+        before: (date: Date, units: Double, reservoir: Double?)
+    ) {
+        guard let after = PumpCounter.shared.latest, after.date > failedAt,
+              let reservoirBefore = before.reservoir, let reservoirAfter = after.reservoir
+        else {
+            debug(.apsManager, "Unanswered SMB: no new counter, nothing is sent")
+            return
+        }
+        debug(
+            .apsManager,
+            "Unanswered SMB: counter \(before.units) -> \(after.units) U, reservoir \(reservoirBefore) -> \(reservoirAfter) U"
+        )
+        let isUnmoved = abs(after.units - before.units) < 0.01 && abs(reservoirAfter - reservoirBefore) < 0.01
+        let isInHistory = pumpHistoryStorage.recent().contains { event in
+            (event.type == .bolus || event.type == .smb) && event.timestamp > before.date.addingTimeInterval(-5)
+        }
+        let isStillGiving = pumpManager?.status.pumpStatus.bolusing == true
+        guard isUnmoved, !isInHistory, !isStillGiving else {
+            debug(.apsManager, "Unanswered SMB: given or not sure, nothing is sent")
+            return
+        }
+        if let reason = reasonAgainstNewLoop(after: loopStart) {
+            debug(.apsManager, "Unanswered SMB: not given, but no loop, \(reason)")
+            return
+        }
+        debug(.apsManager, "Unanswered SMB: not given, a new loop starts")
+        loop(betweenValues: true)
+    }
+
     // MARK: - Late call of the pump
 
     /// Only when nothing was sent. After a command without an answer the pump may have got the bolus.
@@ -1302,16 +1451,21 @@ final class BaseAPSManager: APSManager, Injectable {
                         debug(.apsManager, "Late call of the pump: no loop, \(reason)")
                         return
                     }
-                    self.loop(afterLateCall: true)
+                    self.loop(betweenValues: true)
                 }
             }
         }
     }
 
     private func reasonAgainstLateLoop(_ failed: Date) -> String? {
+        if unreachedLoop == nil { return "the last loop is done" }
+        return reasonAgainstNewLoop(after: failed)
+    }
+
+    /// Everything which must still be as it was when the loop failed
+    private func reasonAgainstNewLoop(after failed: Date) -> String? {
         if !settings.closedLoop { return "the loop is open" }
         if appCoordinator.isLooping.value || lastStartLoopDate > failed { return "a new loop has started" }
-        if unreachedLoop == nil { return "the last loop is done" }
         if pumpRetry != nil || pumpRetryStarted != nil { return "the second try is on its way" }
         if otherDeliveryDate > failed { return "insulin was changed by hand" }
         if activeBolusView() { return "the bolus view is open" }

@@ -42,6 +42,30 @@ enum PumpFailure {
         return true
     }
 
+    /// Reads the pump at once: its history, its counter and its reservoir. The usual reading is skipped when the pump was
+    /// reached less than four minutes ago. True only when the pump has answered, and called once in any case.
+    static func readNow(_ pump: PumpManager?, on queue: DispatchQueue, completion: @escaping (Bool) -> Void) {
+        guard let dana = pump as? DanaKitPumpManager, dana.isOnboarded, !dana.state.isUsingContinuousMode else {
+            queue.async { completion(false) }
+            return
+        }
+        var isDone = false
+        // Only on the queue, so the answer and the end of the time can't both count
+        let end: (Bool) -> Void = { isRead in
+            guard !isDone else { return }
+            isDone = true
+            completion(isRead)
+        }
+        dana.syncPump { date in queue.async { end(date != nil) } }
+        queue.asyncAfter(deadline: .now() + Config.pumpReadLimit) { end(false) }
+    }
+
+    /// Ends a conversation with the Dana which has got stuck, so that the next one starts with a new connection
+    static func closeStuckConnection(of pump: PumpManager?) {
+        guard let dana = pump as? DanaKitPumpManager, !dana.state.isUsingContinuousMode, dana.isBluetoothConnected else { return }
+        dana.disconnect()
+    }
+
     init?(_ error: Error) {
         guard let pumpError = error as? PumpManagerError else { return nil }
 

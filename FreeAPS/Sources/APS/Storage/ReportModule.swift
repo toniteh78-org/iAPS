@@ -1312,6 +1312,12 @@ enum RptBuilder {
             }
         }
 
+        // A cannula which only the user has entered. It is counted once when the pump has reported it too.
+        let sites = alarms.filter { $0.kind == .site }.map { $0.date }
+        for entered in RptCannula.enteredOnly(besides: sites) where entered >= start && entered < end {
+            alarms.append(RptEvent(date: entered, kind: .site))
+        }
+
         // The pump reports one alarm twice: at once and again with its history.
         alarms.sort { $0.date < $1.date }
         var previous: [RptEventKind: Date] = [:]

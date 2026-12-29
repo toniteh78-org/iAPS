@@ -16,7 +16,11 @@
 		7C3D91A2B4E65F8091A2D51F /* WatchBolusLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D50E /* WatchBolusLog.swift */; };
 		7C3D91A2B4E65F8091A2D513 /* HomeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */; };
 		7C3D91A2B4E65F8091A2D512 /* HomeHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */; };
+		7C3D91A2B4E65F8091A2D5A6 /* HomeCannula.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D5A5 /* HomeCannula.swift */; };
 		7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D501 /* Glass.swift */; };
+		7C3D91A2B4E65F8091A2D5A1 /* AlertGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D5A0 /* AlertGlyph.swift */; };
+		7C3D91A2B4E65F8091A2D5A2 /* AlertGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D5A0 /* AlertGlyph.swift */; };
+		7C3D91A2B4E65F8091A2D5A4 /* NotificationLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3D91A2B4E65F8091A2D5A3 /* NotificationLook.swift */; };
 		041D1E995A6AE92E9289DC49 /* BolusDataFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8D1A7CA8C10C4403D4BBFA7 /* BolusDataFlow.swift */; };
 		0437CE46C12535A56504EC19 /* SnoozeRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5822B15939E719628E9FF7C /* SnoozeRootView.swift */; };
 		056EB47E2B4C8B3D00CDE36E /* SystemSoundsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 056EB47D2B4C8B3D00CDE36E /* SystemSoundsManager.swift */; };
@@ -663,7 +667,10 @@
 		7C3D91A2B4E65F8091A2D50E /* WatchBolusLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBolusLog.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCards.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeHeader.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D5A5 /* HomeCannula.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCannula.swift; sourceTree = "<group>"; };
 		7C3D91A2B4E65F8091A2D501 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D5A0 /* AlertGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertGlyph.swift; sourceTree = "<group>"; };
+		7C3D91A2B4E65F8091A2D5A3 /* NotificationLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationLook.swift; sourceTree = "<group>"; };
 		0274EE6439B1C3ED70730D41 /* PumpSettingsEditorDataFlow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PumpSettingsEditorDataFlow.swift; sourceTree = "<group>"; };
 		056EB47D2B4C8B3D00CDE36E /* SystemSoundsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemSoundsManager.swift; sourceTree = "<group>"; };
 		0CA3E609094E064C99A4752C /* PreferencesEditorStateModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PreferencesEditorStateModel.swift; sourceTree = "<group>"; };
@@ -1898,6 +1905,7 @@
 				7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */,
 				5E1A7C4490D3B6F2A8C1D802 /* HomeLoopsSheet.swift */,
 				7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */,
+				7C3D91A2B4E65F8091A2D5A5 /* HomeCannula.swift */,
 				194D7E6C2B974EA4007A38C1 /* Previews */,
 				BC548F0F306C28AB008A6C1C /* ToolBar.swift */,
 			);
@@ -2178,6 +2186,7 @@
 				389ECDFD2601061500D86C4F /* View+Snapshot.swift */,
 				3811DE5925C9D4D500A708ED /* ViewModifiers.swift */,
 				7C3D91A2B4E65F8091A2D501 /* Glass.swift */,
+				7C3D91A2B4E65F8091A2D5A0 /* AlertGlyph.swift */,
 				7C3D91A2B4E65F8091A2D504 /* GlassControls.swift */,
 				7C3D91A2B4E65F8091A2D50A /* GlassForms.swift */,
 				7C3D91A2B4E65F8091A2D520 /* GlassSchedule.swift */,
@@ -2433,6 +2442,7 @@
 			isa = PBXGroup;
 			children = (
 				38E87407274F9AD000975559 /* UserNotificationsManager.swift */,
+				7C3D91A2B4E65F8091A2D5A3 /* NotificationLook.swift */,
 				DA1E00010000000000000001 /* DeviceAlertManager.swift */,
 			);
 			path = UserNotifiactions;
@@ -3684,11 +3694,14 @@
 				3811DE3525C9D49500A708ED /* HomeRootView.swift in Sources */,
 				7C3D91A2B4E65F8091A2D513 /* HomeCards.swift in Sources */,
 				7C3D91A2B4E65F8091A2D512 /* HomeHeader.swift in Sources */,
+				7C3D91A2B4E65F8091A2D5A6 /* HomeCannula.swift in Sources */,
 				38E98A2925F52C9300C0CED0 /* Error+Extensions.swift in Sources */,
 				38EA05DA261F6E7C0064E39B /* SimpleLogReporter.swift in Sources */,
 				F2C73D642EB6603900B700AB /* MainChartConfigProvider.swift in Sources */,
 				3811DE6125C9D4D500A708ED /* ViewModifiers.swift in Sources */,
 				7C3D91A2B4E65F8091A2D511 /* Glass.swift in Sources */,
+				7C3D91A2B4E65F8091A2D5A1 /* AlertGlyph.swift in Sources */,
+				7C3D91A2B4E65F8091A2D5A4 /* NotificationLook.swift in Sources */,
 				7C3D91A2B4E65F8091A2D514 /* GlassControls.swift in Sources */,
 				7C3D91A2B4E65F8091A2D51A /* GlassForms.swift in Sources */,
 				7C3D91A2B4E65F8091A2D521 /* GlassSchedule.swift in Sources */,
@@ -4056,6 +4069,7 @@
 			files = (
 				F2CBFF252F96E64A004CB668 /* LiveActivityBanner.swift in Sources */,
 				7C3D91A2B4E65F8091A2D4F1 /* LiveActivityCard.swift in Sources */,
+				7C3D91A2B4E65F8091A2D5A2 /* AlertGlyph.swift in Sources */,
 				056EB4812B4C8B3D00CDE36E /* SystemSoundsManager.swift in Sources */,
 				6BCF84DE2B16843A003AD46E /* LiveActitiyShared.swift in Sources */,
 				198FEED52D3F8C5900A67FAE /* LiveActivityChart.swift in Sources */,
@@ -4345,7 +4359,7 @@
 				APP_DISPLAY_NAME = "$(APP_DISPLAY_NAME)";
 				APP_GROUP_ID = "$(APP_GROUP_ID)";
 				APP_ICON = "$(APP_ICON)";
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "appIcon2 appIcon3 appIcon4 appIcon5 appIcon6 appIcon7 appIcon8 appIcon9 appIcon10 appIcon11 appIcon12 appIcon13 appIcon14 appIcon15 appIcon16 appIcon17 appIcon18 appIcon19 appIcon20 appIcon21 appIcon22";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "appIcon1 appIcon2 appIcon3 appIcon4 appIcon5 appIcon6 appIcon7 appIcon8 appIcon9 appIcon10 appIcon11 appIcon12 appIcon13 appIcon14 appIcon15 appIcon16 appIcon17 appIcon18 appIcon19 appIcon20 appIcon21 appIcon22";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "$(APP_ICON)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
@@ -4399,7 +4413,7 @@
 				APP_DISPLAY_NAME = "$(APP_DISPLAY_NAME)";
 				APP_GROUP_ID = "$(APP_GROUP_ID)";
 				APP_ICON = "$(APP_ICON)";
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "appIcon2 appIcon3 appIcon4 appIcon5 appIcon6 appIcon7 appIcon8 appIcon9 appIcon10 appIcon11 appIcon12 appIcon13 appIcon14 appIcon15 appIcon16 appIcon17 appIcon18 appIcon19 appIcon20 appIcon21 appIcon22";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "appIcon1 appIcon2 appIcon3 appIcon4 appIcon5 appIcon6 appIcon7 appIcon8 appIcon9 appIcon10 appIcon11 appIcon12 appIcon13 appIcon14 appIcon15 appIcon16 appIcon17 appIcon18 appIcon19 appIcon20 appIcon21 appIcon22";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "$(APP_ICON)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;

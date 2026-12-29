@@ -19,6 +19,16 @@ enum Config {
     static let retryLimit = 6.minutes.timeInterval
     /// A Dana which is well answers within 4 seconds after it is connected. After this time it is taken for silent.
     static let silentPumpLimit: TimeInterval = 8
+    /// A loop which has not ended after this time is waiting for an answer that never comes
+    static let loopLimit = 6.minutes.timeInterval
+    /// When iOS has let iAPS sleep over that time, the loop still gets this much to end by itself
+    static let loopLimitAfterSleep: TimeInterval = 30
+    /// The counter of the pump is read this long after an unanswered SMB would have been over
+    static let bolusCheckRest: TimeInterval = 5
+    /// An SMB which takes longer is not looked after, iOS does not give the time for it
+    static let bolusCheckLimit: TimeInterval = 30
+    /// A reading of the pump without any answer counts as failed after this time
+    static let pumpReadLimit: TimeInterval = 40
     /// The clock of the pump is not set this close to midnight, when the pump starts its new day
     static let clockAwayFromMidnight = 10.minutes.timeInterval
     /// So often the clock of the pump is tried on one day, until it is set

@@ -114,6 +114,14 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
         content.interruptionLevel = .timeSensitive
         content.title = title
         content.body = body
+        addPicture(
+            NotificationPicture(
+                kind: .bolus,
+                title: NSLocalizedString("Bolus", comment: ""),
+                detail: NSLocalizedString("not stopped", comment: "On the picture of a notification")
+            ),
+            to: content
+        )
         // Without a sound the watch does not tap. It has a switch of its own.
         content.sound = .default
         return content
@@ -171,8 +179,8 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
             intentIdentifiers: [],
             options: .customDismissAction
         )
-        // The only category the app registers, so replace the set outright rather than read and merge.
-        center.setNotificationCategories([category])
+        // The only categories the app registers, so replace the set outright rather than read and merge.
+        center.setNotificationCategories(NotificationReply.categories.union([category]))
     }
 
     /// Both only hand the record to `DeviceAlertManager`, which queues it, so the notification delegate
@@ -224,10 +232,29 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
 
     private func notifyCarbsRequired(_ carbs: Int) {
         guard settingsManager.settings.carbsRequiredAlert,
-              Decimal(carbs) >= settingsManager.settings.carbsRequiredThreshold
+              Decimal(carbs) >= settingsManager.settings.carbsRequiredThreshold,
+              !CarbsPause.isOn
         else { return
         }
         let sound = settingsManager.settings.carbSound
+        let (last, delta) = lastGlucose()
+
+        // The alarm of the low glucose has just come, with its sound. It gets the carbs too instead of a second one.
+        // When it has no sound, the carbs keep their own notification with their own sound.
+        if glucoseStorage.alarm == .low, settingsManager.settings.lowAlert, settingsManager.settings.hypoSound != "Silent",
+           snoozeUntilDate <= Date(), let value = last?.glucose
+        {
+            ensureCanSendNotification {
+                let content = self.lowContent(value, delta: delta, carbs: carbs)
+                // The snooze still opens when it is tapped
+                if self.settingsManager.settings.useAlarmSound {
+                    content.userInfo[NotificationAction.key] = NotificationAction.snooze.rawValue
+                }
+                self.addRequest(identifier: .glucocoseNotification, content: content, deleteOld: true)
+                self.remove(.carbsRequiredNotification)
+            }
+            return
+        }
 
         ensureCanSendNotification {
             var titles: [String] = []
@@ -246,41 +273,133 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
                 }
             }
 
-            titles.append(String(format: NSLocalizedString("Carbs required: %d g", comment: "Carbs required"), carbs))
+            titles.append(String(format: NSLocalizedString("Eat %d g", comment: "Carbs required"), carbs))
 
             content.interruptionLevel = .timeSensitive
             content.title = titles.joined(separator: " ")
-            content.body = String(
-                format: NSLocalizedString(
-                    "To prevent LOW required %d g of carbs",
-                    comment: "To prevent LOW required %d g of carbs"
+            content.body = last?.glucose.map { self.nowText($0, delta: delta) } ?? ""
+            content.categoryIdentifier = NotificationReply.carbsCategory
+            self.addPicture(
+                NotificationPicture(
+                    kind: .carbs,
+                    title: "\(carbs)\u{2009}" +
+                        NSLocalizedString(" g", comment: "gram of carbs").trimmingCharacters(in: .whitespaces),
+                    detail: self.lowercasedStart(content.body),
+                    showsTitleAlone: true
                 ),
-                carbs
+                to: content
             )
 
             self.addRequest(identifier: .carbsRequiredNotification, content: content, deleteOld: true)
         }
     }
 
-    private func scheduleMissingLoopNotifiactions(date _: Date) {
+    // MARK: - The words and pictures of the notifications
+
+    private func addPicture(_ picture: NotificationPicture, to content: UNMutableNotificationContent) {
+        // Without the picture the notification is sent all the same
+        if let attachment = picture.attachment() { content.attachments = [attachment] }
+    }
+
+    private func remove(_ identifier: Identifier) {
+        center.removeDeliveredNotifications(withIdentifiers: [identifier.rawValue])
+        center.removePendingNotificationRequests(withIdentifiers: [identifier.rawValue])
+    }
+
+    /// The last value, and how much it has changed when the one before it is not older than usual
+    private func lastGlucose() -> (last: BloodGlucose?, delta: Int?) {
+        let glucose = glucoseStorage.retrieveRaw()
+        guard let last = glucose.last, let value = last.glucose else { return (nil, nil) }
+        guard glucose.count >= 2, let before = glucose[glucose.count - 2].glucose,
+              last.dateString.timeIntervalSince(glucose[glucose.count - 2].dateString) < 7 * 60
+        else { return (last, nil) }
+        return (last, value - before)
+    }
+
+    private func text(_ mgdl: Int, _ formatter: NumberFormatter) -> String {
+        let units = settingsManager.settings.units
+        return formatter.string(from: Double(units == .mmolL ? mgdl.asMmolL : Decimal(mgdl)) as NSNumber) ?? "\(mgdl)"
+    }
+
+    /// "Now 78 and falling"
+    private func nowText(_ glucose: Int, delta: Int?) -> String {
+        let value = text(glucose, glucoseFormatter)
+        let change = delta ?? 0
+        let format = change < 0 ? NSLocalizedString("Now %@ and falling", comment: "The glucose") :
+            change > 0 ? NSLocalizedString("Now %@ and rising", comment: "The glucose") :
+            NSLocalizedString("Now %@", comment: "The glucose")
+        return String(format: format, value)
+    }
+
+    /// "Falls by 8 in 5 min"
+    private func changeText(_ delta: Int?) -> String {
+        guard let delta else { return "" }
+        guard delta != 0 else { return NSLocalizedString("Not changing", comment: "The glucose") }
+        return String(
+            format: delta < 0 ? NSLocalizedString("Falls by %@ in 5 min", comment: "The glucose") :
+                NSLocalizedString("Rises by %@ in 5 min", comment: "The glucose"),
+            text(abs(delta), glucoseFormatter)
+        )
+    }
+
+    private func lowercasedStart(_ text: String) -> String { text.prefix(1).lowercased() + text.dropFirst() }
+
+    /// A low glucose, alone or with the carbs which are needed for it. The sound is set by the caller.
+    private func lowContent(_ glucose: Int, delta: Int?, carbs: Int?) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        let value = text(glucose, glucoseFormatter)
+        content.interruptionLevel = .timeSensitive
+        content.title = carbs.map {
+            String(format: NSLocalizedString("Low %1$@, eat %2$d g", comment: "Notification"), value, $0)
+        } ?? String(format: NSLocalizedString("Low %@", comment: "Notification"), value)
+        content.body = changeText(delta) + infoBody()
+        if carbs != nil { content.categoryIdentifier = NotificationReply.carbsCategory }
+        addPicture(
+            NotificationPicture(
+                kind: .low, title: value, detail: lowercasedStart(changeText(delta)), showsTitleAlone: true
+            ),
+            to: content
+        )
+        return content
+    }
+
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private func missingLoopContent(_ minutes: Int, last: Date) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.interruptionLevel = .timeSensitive
+        content.title = String(format: NSLocalizedString("No loop for %d min", comment: "Notification"), minutes)
+        if last > Date().addingTimeInterval(-86400) {
+            content.body = String(
+                format: NSLocalizedString("The last one was at %@", comment: "The loop"), Self.clock.string(from: last)
+            )
+        }
+        addPicture(
+            NotificationPicture(
+                kind: .loop,
+                title: "\(minutes) " + NSLocalizedString("min", comment: "Short form for minutes"),
+                detail: NSLocalizedString("without a loop", comment: "On the picture of a notification")
+            ),
+            to: content
+        )
+        return content
+    }
+
+    private func scheduleMissingLoopNotifiactions(date: Date) {
         let sound = settingsManager.settings.missingLoops
         ensureCanSendNotification {
-            let title = NSLocalizedString("iAPS not active", comment: "iAPS not active")
-            let body = NSLocalizedString("Last loop was more than %d min ago", comment: "Last loop was more than %d min ago")
-
             let firstInterval = 20 // min
             let secondInterval = 40 // min
 
-            let firstContent = UNMutableNotificationContent()
-            firstContent.interruptionLevel = .timeSensitive
-            firstContent.title = title
-            firstContent.body = String(format: body, firstInterval)
+            let firstContent = self.missingLoopContent(firstInterval, last: date)
             if sound { firstContent.sound = .default }
 
-            let secondContent = UNMutableNotificationContent()
-            secondContent.interruptionLevel = .timeSensitive
-            secondContent.title = title
-            secondContent.body = String(format: body, secondInterval)
+            let secondContent = self.missingLoopContent(secondInterval, last: date)
             if sound { secondContent.sound = .default }
 
             let firstTrigger = UNTimeIntervalNotificationTrigger(timeInterval: 60 * TimeInterval(firstInterval), repeats: false)
@@ -304,16 +423,21 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
     private func notifyBolusFailure() {
         let sound = settingsManager.settings.bolusFailure
         ensureCanSendNotification {
-            let title = NSLocalizedString("Bolus failed", comment: "Bolus failed")
-            let body = NSLocalizedString(
-                "Bolus failed or inaccurate. Check pump history before repeating.",
-                comment: "Bolus failed or inaccurate. Check pump history before repeating."
-            )
+            let title = NSLocalizedString("The bolus may not have been given", comment: "Notification")
+            let body = NSLocalizedString("Look at the history before you repeat it", comment: "The bolus")
 
             let content = UNMutableNotificationContent()
             content.interruptionLevel = .timeSensitive
             content.title = title
             content.body = body
+            self.addPicture(
+                NotificationPicture(
+                    kind: .bolus,
+                    title: NSLocalizedString("Bolus", comment: ""),
+                    detail: NSLocalizedString("may not have been given", comment: "On the picture of a notification")
+                ),
+                to: content
+            )
             if sound == "Default" {
                 if self.settingsManager.settings.useAlarmSound {
                     content.sound = .default
@@ -376,13 +500,17 @@ final class BaseUserNotificationsManager: NSObject, UserNotificationsManager, In
             if self.snoozeUntilDate > Date() {
                 titles.append(NSLocalizedString("(Snoozed)", comment: "(Snoozed)"))
             } else if alert {
-                let content = UNMutableNotificationContent()
+                let isLow = self.glucoseStorage.alarm == .low
+                let content = isLow ? self.lowContent(glucoseValue, delta: self.lastGlucose().delta, carbs: nil) :
+                    UNMutableNotificationContent()
                 // Only an actual alarm earns the right to break through Focus. The `.none` case is
                 // the routine reading posted by `glucoseNotificationsAlways`, which arrives every
                 // cycle and stays an ordinary notification.
                 content.interruptionLevel = self.glucoseStorage.alarm == nil ? .active : .timeSensitive
-                content.title = titles.joined(separator: " ")
-                content.body = body
+                if !isLow {
+                    content.title = titles.joined(separator: " ")
+                    content.body = body
+                }
 
                 if sound != "Silent", self.settingsManager.settings.useAlarmSound {
                     content.userInfo[NotificationAction.key] = NotificationAction.snooze.rawValue
@@ -701,6 +829,17 @@ final class UserNotificationCenterDelegate: NSObject, UNUserNotificationCenterDe
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let completion = NotificationCompletion(completionHandler)
+        // A button under a notification of the cannula or the carbs. It needs none of the services, so it also works
+        // when it has just launched iAPS.
+        if let reply = NotificationReply(rawValue: response.actionIdentifier) {
+            Task { @MainActor in
+                reply.carryOut()
+                // A moment for what is planned and drawn anew
+                try? await Task.sleep(for: .seconds(1))
+                completion()
+            }
+            return
+        }
         let isDeviceAlert = DeviceAlertNotification.recordIdentifier(from: response.notification.request.content) != nil
         // Checked and buffered under one lock so a response cannot slip between the check and `attach`.
         // Only device-alert responses are worth waiting for; anything else is answered right away.

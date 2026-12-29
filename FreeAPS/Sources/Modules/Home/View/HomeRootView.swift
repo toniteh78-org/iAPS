@@ -19,6 +19,7 @@ extension Home {
         @State var showBolusActiveAlert = false
         @State var displayAutoHistory = false
         @State var displayDynamicHistory = false
+        @State private var showsCannula = false
         /// Not observed here: only the small header follows it, so scrolling does not rebuild the whole screen
         @State private var scrollZone = HomeScrollZone()
 
@@ -191,6 +192,16 @@ extension Home {
                         )
                     }
                 }
+
+                if hasCannula {
+                    HomeCannulaPill(isOpen: showsCannula) {
+                        withAnimation(.snappy(duration: 0.25)) { showsCannula.toggle() }
+                    }
+                    // Just above the battery and as wide as it
+                    .frame(width: max((tilesWidth - 3 * 8) / 4, 76))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.top, 80)
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 120, alignment: .top)
         }
@@ -233,6 +244,11 @@ extension Home {
                         .onChange(of: geo.size.width) { tilesWidth = geo.size.width }
                 }
             }
+        }
+
+        /// A pod or a patch has none
+        private var hasCannula: Bool {
+            state.pumpExpiresAtDate == nil && !state.pumpName.contains("Omni") && !state.pumpName.contains("Medtrum")
         }
 
         private var tileTitles: [String] {
@@ -716,6 +732,10 @@ extension Home {
                     versionBanner
                     header
                     tiles
+                    if showsCannula, hasCannula {
+                        HomeCannulaCard { withAnimation(.snappy(duration: 0.25)) { showsCannula = false } }
+                            .transition(.opacity)
+                    }
                     statusRow
                     chartCard(geo)
 
@@ -781,6 +801,7 @@ extension Home {
                 }
             }
             .onAppear {
+                RptCannula.shared.refresh(resolver)
                 checkBuildExpiration()
                 // After the expiration check, so the chained alert binding below sees it first.
                 state.refreshVersionNotice()

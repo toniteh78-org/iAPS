@@ -318,6 +318,15 @@ final class PumpCounter {
         }
     }
 
+    // MARK: An SMB without an answer
+
+    /// The last reading, in units of the pump as they stand on its screen
+    var latest: (date: Date, units: Double, reservoir: Double?)? {
+        lock.lock()
+        defer { lock.unlock() }
+        return store.last.map { ($0.date, $0.units, $0.reservoir) }
+    }
+
     // MARK: A stopped bolus
 
     /// The last time the counter was read before a date

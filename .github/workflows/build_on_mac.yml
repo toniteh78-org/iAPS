@@ -1,0 +1,334 @@
+name: Build on one Mac
+# Called by "4. Build iAPS", once for each kind of Mac
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: The kind of Mac
+        required: true
+        type: string
+
+env:  
+  UPSTREAM_REPO: Artificial-Pancreas/iAPS
+  UPSTREAM_BRANCH: ${{ github.ref_name }} # branch on upstream repository to sync from (replace with specific branch name if needed)
+  TARGET_BRANCH: ${{ github.ref_name }} # target branch on fork to be kept in sync, and target branch on upstream to be kept alive (replace with specific branch name if needed)
+  ALIVE_BRANCH: alive
+
+jobs:
+    # Checks if Distribution certificate is present and valid, optionally nukes and
+    # creates new certs if the repository variable ENABLE_NUKE_CERTS == 'true'
+  check_certs: 
+    name: Check certificates
+    uses: ./.github/workflows/create_certs.yml
+    with:
+      runner: ${{ inputs.runner }}
+    secrets: inherit
+  check_latest_from_upstream:
+    needs: [check_certs]
+    runs-on: ubuntu-latest
+    name: Check upstream
+    outputs: 
+      NEW_COMMITS: ${{ steps.sync.outputs.has_new_commits }}
+    
+    steps:
+    - name: Checkout target repo
+      if: |
+        needs.check_alive_and_permissions.outputs.WORKFLOW_PERMISSION == 'true' &&
+        (vars.SCHEDULED_BUILD != 'false' || vars.SCHEDULED_SYNC != 'false')
+      uses: actions/checkout@v5
+      with:
+        token: ${{ secrets.GH_PAT }}
+        ref: alive
+  
+  # Builds iAPS
+  build:
+    name: Build
+    needs: [check_certs,check_latest_from_upstream]
+    # Xcode 27 is the default. Setting the repository variable USE_XCODE_26 to
+    # true builds with Xcode 26 on the macOS 26 image instead: Xcode 27 cannot
+    # target watchOS 8, so a watch app built with it no longer installs on an
+    # Apple Watch Series 3.
+    runs-on: ${{ inputs.runner }}
+    # New certificates are only made on the Intel Mac, so the two never replace each other's
+    if: inputs.runner == 'macos-26-intel' || needs.check_certs.outputs.new_certificate_needed != 'true'
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      # Only one Mac may write the claim: GitHub refuses a second artifact with the same name.
+      # The number of the attempt is in it, so a build which is started again can claim anew.
+      - name: Look whether the build is already done
+        id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/claim"
+          echo "${{ inputs.runner }}" > "$RUNNER_TEMP/claim/mac.txt"
+          done=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=mac-done" --jq '.total_count')
+          echo "done=$done" >> "$GITHUB_OUTPUT"
+
+      - name: Claim the build
+        id: write
+        if: steps.before.outputs.done == '0'
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: mac-claim-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/claim/mac.txt
+          retention-days: 7
+
+      - name: First or second
+        id: claim
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.before.outputs.done }}" != "0" ]; then
+            echo "::notice::The build is already done, this Mac (${{ inputs.runner }}) stops here."
+          elif [ "${{ steps.write.outcome }}" = "success" ]; then
+            echo "won=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::This Mac (${{ inputs.runner }}) builds."
+          else
+            # Not written: either the other Mac was first, or something is wrong and nobody would build
+            claims=0
+            for _ in 1 2 3 4 5 6; do
+              claims=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=mac-claim-${{ github.run_attempt }}" --jq '.total_count')
+              [ "$claims" != "0" ] && break
+              sleep 10
+            done
+            if [ "$claims" = "0" ]; then
+              echo "::error::The build could not be claimed, and no other Mac has it."
+              exit 1
+            fi
+            echo "::notice::The other Mac builds, this one (${{ inputs.runner }}) stops here."
+          fi
+
+      - name: Set special variables
+        if: steps.claim.outputs.won == 'true'
+        env:
+          # APP_IDENTIFIER may be set as a secret (preferred, since it embeds the team id)
+          # or as a repository variable (fallback). The secret wins when both are set.
+          APP_IDENTIFIER_SECRET: ${{ secrets.APP_IDENTIFIER }}
+          APP_IDENTIFIER_VAR: ${{ vars.APP_IDENTIFIER }}
+          BUILD_GROUP_VAR: ${{ vars.BUILD_GROUP }}
+        run: |
+          APP_ID="${APP_IDENTIFIER_SECRET:-$APP_IDENTIFIER_VAR}"
+          if [ -n "$APP_ID" ]; then
+            echo "APP_IDENTIFIER=$APP_ID" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$BUILD_GROUP_VAR" ]; then
+            echo "BUILD_GROUP=$BUILD_GROUP_VAR" >> "$GITHUB_ENV"
+          fi
+        
+      - name: Verify Xcode version
+        if: steps.claim.outputs.won == 'true'
+        shell: bash
+        env:
+          USE_XCODE_26: "true"
+        run: |
+          set -euo pipefail
+
+          echo "Available Xcode versions:"
+          ls -d /Applications/Xcode*.app
+
+          # Xcode 27.1 or newer by default; Xcode 26.x when USE_XCODE_26 is set.
+          # Accepted values must match the runs-on expression of this job.
+          case "${USE_XCODE_26:-}" in
+            true|1|yes)
+              REQUIRED_MAJOR=26
+              REQUIRED_MINOR=0
+              echo "USE_XCODE_26 is set: building with Xcode 26"
+              ;;
+            *)
+              REQUIRED_MAJOR=27
+              REQUIRED_MINOR=1
+              ;;
+          esac
+
+          # Select the latest stable Xcode of the required major version
+          XCODE=$( { for app in /Applications/Xcode_${REQUIRED_MAJOR}.[0-9]*.app; do readlink -f "$app"; done; } \
+          | grep -viE 'beta|Release_Candidate' | sort -uV | tail -1 || true )
+
+          if [ -z "$XCODE" ]; then
+            echo "::error::No stable Xcode ${REQUIRED_MAJOR}.x found on this runner"
+            exit 1
+          fi
+          sudo xcode-select --switch "$XCODE/Contents/Developer"
+
+          echo "Active Xcode:"
+          xcodebuild -version
+
+          VERSION=$(xcodebuild -version | awk '/^Xcode / {print $2}')
+
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]]; then
+            echo "::error::Unexpected Xcode version: $VERSION"
+            exit 1
+          fi
+
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+
+          if (( MAJOR != REQUIRED_MAJOR || MINOR < REQUIRED_MINOR )); then
+            echo "::error::Xcode ${REQUIRED_MAJOR}.${REQUIRED_MINOR} or newer ${REQUIRED_MAJOR}.x required, found $VERSION"
+            exit 1
+          fi
+
+      - name: Checkout Repo for syncing
+        if: vars.SCHEDULED_SYNC == 'true' && steps.claim.outputs.won == 'true'
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.GH_PAT }}
+          ref: ${{ env.TARGET_BRANCH }} 
+      
+      - name: Sync upstream changes
+        # do not run the upstream sync action on the upstream repository
+        if: vars.SCHEDULED_SYNC == 'true' && github.repository_owner != 'Artificial-Pancreas' && steps.claim.outputs.won == 'true'
+        id: sync
+        uses: aormsby/Fork-Sync-With-Upstream-action@v3.4
+        with:
+          target_sync_branch: ${{ env.TARGET_BRANCH }}
+          shallow_since: 6 months ago
+          target_repo_token: ${{ secrets.GH_PAT }}
+          upstream_sync_branch: ${{ env.UPSTREAM_BRANCH }}
+          upstream_sync_repo: ${{ env.UPSTREAM_REPO }}
+      
+      # Display a sample message based on the sync output var 'has_new_commits'
+      - name: New commits found
+        if: vars.SCHEDULED_SYNC == 'true' && steps.sync.outputs.has_new_commits == 'true' && steps.claim.outputs.won == 'true'
+        run: echo "New commits were found to sync."
+    
+      - name: No new commits
+        if: vars.SCHEDULED_SYNC == 'true' && steps.sync.outputs.has_new_commits == 'false' && steps.claim.outputs.won == 'true'
+        run: echo "There were no new commits."
+      
+      - name: Show value of 'has_new_commits'
+        if: vars.SCHEDULED_SYNC == 'true' && steps.claim.outputs.won == 'true'
+        run: |
+          echo ${{ steps.sync.outputs.has_new_commits }}
+          echo "NEW_COMMITS=${{ steps.sync.outputs.has_new_commits }}" >> $GITHUB_OUTPUT
+
+      - name: Checkout Repo for building
+        if: steps.claim.outputs.won == 'true'
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.GH_PAT }}
+          submodules: recursive
+          ref: ${{ env.TARGET_BRANCH }}
+
+      # Ensure compatible Bundler version for Fastlane (fastlane requires bundler < 3)
+      - name: Install Bundler 2.x
+        if: steps.claim.outputs.won == 'true'
+        run: |
+          gem install bundler -v 2.7.2
+          echo "BUNDLER_VER=2.7.2" >> $GITHUB_ENV
+
+      # Patch Fastlane Match to not print tables
+      - name: Patch Match Tables
+        if: steps.claim.outputs.won == 'true'
+        run: find /usr/local/lib/ruby/gems /opt/homebrew/lib/ruby/gems -name table_printer.rb 2>/dev/null | xargs sed -i "" "/puts(Terminal::Table.new(params))/d"
+      
+      # Install project dependencies
+      - name: Install project dependencies
+        if: steps.claim.outputs.won == 'true'
+        run: bundle _${{ env.BUNDLER_VER }}_ install
+
+      # Sync the GitHub runner clock with the Windows time server (workaround as suggested in https://github.com/actions/runner/issues/2996)
+      - name: Sync clock
+        if: steps.claim.outputs.won == 'true'
+        run: sudo sntp -sS time.windows.com
+
+      # Build signed iAPS IPA file
+      - name: Fastlane Build & Archive
+        if: steps.claim.outputs.won == 'true'
+        run: bundle _${{ env.BUNDLER_VER }}_ exec fastlane build_iAPS        
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      
+      # Upload this build's symbol tables to open-iaps.app so opt-in crash reports from
+      # it can be read with function names (TestFlight builds are stripped). One small
+      # gzip per binary (nm output of the dSYM, keyed by its UUID); no user data. The
+      # site only keeps tables for commits on upstream main/dev. Never fails the build.
+      # Set repository variable UPLOAD_SYMBOLS=false to skip.
+      - name: Upload build symbols to open-iaps.app
+        if: vars.UPLOAD_SYMBOLS != 'false' && steps.claim.outputs.won == 'true'
+        continue-on-error: true
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          set -u
+          sha=$(git rev-parse --short=7 HEAD)
+          tmp=$(mktemp -d)
+          shopt -s nullglob # macOS /bin/bash is 3.2: no globstar, so find(1) below
+          for z in artifacts/*.dSYM.zip; do unzip -q -o "$z" -d "$tmp"; done
+          # Version and build number as the app reports them, read from the app's own
+          # dSYM (dsymutil copies the app's Info.plist values into it), so the labels
+          # match the binary. Picked by name: the archive also holds FreeAPSWatch.app.dSYM
+          # and find(1) lists in no defined order. Fallbacks: Config.xcconfig for the version, and the project
+          # file, where fastlane's increment_build_number wrote the TestFlight number.
+          # Never a made-up number: an unknown build number is sent empty.
+          app_plist=$(find "$tmp" -type d -name 'FreeAPS.app.dSYM' | head -1)/Contents/Info.plist
+          version="" BUILD_NUMBER=""
+          if [ -f "$app_plist" ]; then
+            version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_plist" 2>/dev/null) || version=""
+            BUILD_NUMBER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_plist" 2>/dev/null) || BUILD_NUMBER=""
+          fi
+          version=${version:-$(sed -n 's/^APP_VERSION *= *//p' Config.xcconfig | tr -d '[:space:]')}
+          BUILD_NUMBER=${BUILD_NUMBER:-$(sed -n 's/.*CURRENT_PROJECT_VERSION = \([0-9][0-9]*\);.*/\1/p' FreeAPS.xcodeproj/project.pbxproj | head -1)}
+          echo "symbols for version $version build ${BUILD_NUMBER:-unknown}"
+          n=0
+          while IFS= read -r path; do
+            bin=$(basename "$path")
+            uuid=$(dwarfdump --uuid "$path" | awk '/arm64/ {print $2; exit}')
+            [ -n "$uuid" ] || continue
+            nm -n --defined-only -arch arm64 "$path" | xcrun swift-demangle | gzip -6 > "$tmp/$bin.sym.gz"
+            code=$(curl -sS -o "$tmp/response.json" -w '%{http_code}' --max-time 120 -X POST \
+              https://submit.open-iaps.app/api/v1/upload/symbols \
+              -H "X-Binary-UUID: $uuid" -H "X-Binary-Name: $bin" \
+              -H "X-Branch: $BRANCH_NAME $sha" -H "X-App-Version: $version" -H "X-Build-Number: $BUILD_NUMBER" \
+              -H 'Content-Encoding: gzip' --data-binary @"$tmp/$bin.sym.gz" || echo "curl-failed")
+            echo "$bin $uuid -> $code"
+            # The server's reason for a rejection, so a 4xx in this log is diagnosable.
+            case "$code" in 2*) ;; *) cat "$tmp/response.json" 2>/dev/null; echo ;; esac
+            n=$((n + 1))
+          done < <(find "$tmp" -type f -path '*.dSYM/Contents/Resources/DWARF/*')
+          echo "uploaded $n symbol table(s) for $BRANCH_NAME $sha ($version)"
+
+      # Upload to TestFlight
+      # Set repository variable SKIP_TESTFLIGHT_UPLOAD=true to build & archive without
+      # publishing to TestFlight (when testing).
+      - name: Fastlane upload to TestFlight
+        if: vars.SKIP_TESTFLIGHT_UPLOAD != 'true' && steps.claim.outputs.won == 'true'
+        run: bundle _${{ env.BUNDLER_VER }}_ exec fastlane release
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+
+      # From here on no other Mac may build it again
+      - name: Mark the build as done
+        if: steps.claim.outputs.won == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: mac-done
+          path: ${{ runner.temp }}/claim/mac.txt
+          retention-days: 7
+
+      # Upload Build artifacts
+      - name: Upload build log, IPA and Symbol artifacts
+        if: always() && steps.claim.outputs.won == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-artifacts
+          path: |
+            artifacts
+            buildlog

@@ -233,6 +233,17 @@ final class RptCannula: ObservableObject {
     @Published private(set) var changed: Date?
     /// The newest change that the pump itself has reported.
     private var seen: Date?
+    /// Nothing calls for a change before this time
+    @Published private(set) var postponed: Date?
+    /// Nothing calls for a change until there is a new cannula
+    @Published private(set) var isDismissed = false
+
+    /// The pump and the user mean the same change when they are not further apart
+    private static let sameChange: TimeInterval = 6 * 3600
+    /// The pictures of the notifications are drawn here, and not while the screen waits
+    private let queue = DispatchQueue(label: "RptCannula.queue", qos: .utility)
+    /// Only the newest plan is carried out
+    private var plan = 0
 
     private init() {
         on = store.bool(forKey: "rpt.cannula.on")
@@ -242,13 +253,37 @@ final class RptCannula: ObservableObject {
         quiet = store.object(forKey: "rpt.cannula.quiet") == nil ? true : store.bool(forKey: "rpt.cannula.quiet")
         _changed = Published(initialValue: store.object(forKey: "rpt.cannula.changed") as? Date)
         seen = store.object(forKey: "rpt.cannula.seen") as? Date
+        _postponed = Published(initialValue: store.object(forKey: "rpt.cannula.postponed") as? Date)
+        _isDismissed = Published(initialValue: store.bool(forKey: "rpt.cannula.dismissed"))
     }
 
     var interval: TimeInterval { Double(days * 24 + hours) * 3600 }
     var due: Date? { changed.map { $0.addingTimeInterval(interval) } }
     var next: Date? {
         guard on, let d = due else { return nil }
-        return RptCannula.times(due: d, again: again, quiet: quiet, now: Date()).first
+        return plannedTimes(d).first
+    }
+
+    /// The time is over and the user has not answered yet
+    var isCalling: Bool {
+        guard on, !isDismissed, let due, due <= Date() else { return false }
+        return (postponed ?? .distantPast) <= Date()
+    }
+
+    private func plannedTimes(_ due: Date) -> [Date] {
+        guard !isDismissed else { return [] }
+        let now = Date()
+        guard let postponed, postponed > now else {
+            return RptCannula.times(due: due, again: again, quiet: quiet, now: now)
+        }
+        // Again when the chosen time is over, then every four hours as always. Out of the quiet hours into the morning.
+        let hour = Calendar.current.component(.hour, from: postponed)
+        let first = quiet && (hour >= 22 || hour < 7) ? RptCannula.morning(after: postponed) : postponed
+        return RptCannula.times(due: first, again: again, quiet: quiet, now: now)
+    }
+
+    private static func morning(after date: Date) -> Date {
+        Calendar.current.nextDate(after: date, matching: DateComponents(hour: 7, minute: 0), matchingPolicy: .nextTime) ?? date
     }
 
     func start() { DispatchQueue.main.async { self.schedule() } }
@@ -268,13 +303,69 @@ final class RptCannula: ObservableObject {
         if let s = seen, when <= s.addingTimeInterval(60) { return }
         seen = when
         store.set(when, forKey: "rpt.cannula.seen")
-        if let c = changed, when < c.addingTimeInterval(-3600) { return }
+        // The same change was entered by hand: the time of the pump counts, and it is one change
+        let isEntered = RptCannula.byHand.contains { abs($0.timeIntervalSince(when)) <= RptCannula.sameChange }
+        if isEntered { removeByHand(near: when) }
+        if let c = changed, when < c.addingTimeInterval(isEntered ? -RptCannula.sameChange : -3600) { return }
         set(when)
     }
 
-    func set(_ when: Date) {
+    /// "I changed it", wherever it was pressed: the home screen, a notification on the phone or the watch, the report.
+    func changedByHand(_ when: Date) {
+        removeByHand(near: when)
+        store.set(RptCannula.byHand + [when], forKey: RptCannula.byHandKey)
+        set(when)
+    }
+
+    /// The changes which only the user has entered, for the statistics of the report
+    static var byHand: [Date] { UserDefaults.standard.array(forKey: byHandKey) as? [Date] ?? [] }
+    private static let byHandKey = "rpt.cannula.byHand"
+
+    /// Those which the pump has not reported too
+    static func enteredOnly(besides reported: [Date]) -> [Date] {
+        byHand.filter { entered in !reported.contains { abs($0.timeIntervalSince(entered)) <= sameChange } }
+    }
+
+    private func removeByHand(near when: Date) {
+        store.set(
+            RptCannula.byHand.filter { abs($0.timeIntervalSince(when)) > RptCannula.sameChange },
+            forKey: RptCannula.byHandKey
+        )
+    }
+
+    // MARK: Later
+
+    func postpone(until date: Date) {
+        postponed = date
+        store.set(date, forKey: "rpt.cannula.postponed")
+        center.removeDeliveredNotifications(withIdentifiers: RptCannula.identifiers)
+        schedule()
+    }
+
+    /// Seven in the morning, when the quiet hours are over
+    static func tomorrow(_ now: Date = Date()) -> Date {
+        let calendar = Calendar.current
+        // After midnight "tomorrow" is the coming morning
+        let isNight = calendar.component(.hour, from: now) < 4
+        let day = isNight ? now : calendar.date(byAdding: .day, value: 1, to: now) ?? now.addingTimeInterval(86400)
+        return calendar.date(bySettingHour: 7, minute: 0, second: 0, of: day) ?? day
+    }
+
+    /// No call and no notification any more for this cannula. Its time is still shown.
+    func dismiss() {
+        isDismissed = true
+        store.set(true, forKey: "rpt.cannula.dismissed")
+        center.removeDeliveredNotifications(withIdentifiers: RptCannula.identifiers)
+        schedule()
+    }
+
+    private func set(_ when: Date) {
         changed = when
         store.set(when, forKey: "rpt.cannula.changed")
+        postponed = nil
+        store.removeObject(forKey: "rpt.cannula.postponed")
+        isDismissed = false
+        store.set(false, forKey: "rpt.cannula.dismissed")
         center.removeDeliveredNotifications(withIdentifiers: RptCannula.identifiers)
         schedule()
     }
@@ -298,28 +389,86 @@ final class RptCannula: ObservableObject {
     // MARK: Notifications
 
     private func schedule() {
+        Foundation.NotificationCenter.default.post(name: .cannulaDidChange, object: nil)
         center.removePendingNotificationRequests(withIdentifiers: RptCannula.identifiers)
+        plan += 1
         guard on, let from = changed, let limit = due else { return }
-        let l = RptLang(rawValue: store.string(forKey: "rpt.lang") ?? "") ?? .bg
-        let list = RptCannula.times(due: limit, again: again, quiet: quiet, now: Date())
-        for (i, when) in list.enumerated() where i < RptCannula.identifiers.count {
-            let content = UNMutableNotificationContent()
-            let age = RptCannula.age(when.timeIntervalSince(from), l)
-            if when < limit {
-                content.title = l.t("Смени канюлата преди лягане", "Katheter vor dem Schlafen wechseln", "Change the cannula before bed")
-                content.body = l.t(
-                    "Времето ѝ изтича през нощта, в \(RptFmt.time(limit)).", "Die Zeit läuft nachts um \(RptFmt.time(limit)) ab.",
-                    "Its time runs out during the night, at \(RptFmt.time(limit))."
-                )
-            } else {
-                content.title = l.t("Време е за смяна на канюлата", "Zeit für den Katheterwechsel", "Time to change the cannula")
-                content.body = l.t("Сложена е преди \(age).", "Liegt seit \(age)", "In use for \(age).")
+        let number = plan
+        let interval = self.interval
+        let list = Array(plannedTimes(limit).prefix(RptCannula.identifiers.count))
+        queue.async {
+            for (i, when) in list.enumerated() {
+                let content = RptCannula.content(when, from: from, limit: limit, interval: interval)
+                DispatchQueue.main.async {
+                    // The cannula was changed in the meantime
+                    guard number == self.plan else { return }
+                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, when.timeIntervalSinceNow), repeats: false)
+                    self.center.add(
+                        UNNotificationRequest(identifier: RptCannula.identifiers[i], content: content, trigger: trigger)
+                    ) { error in
+                        if let error { debug(.service, "Cannula reminder: not planned, \(error.localizedDescription)") }
+                    }
+                }
             }
-            content.sound = .default
-            content.threadIdentifier = "FreeAPS.report.cannula"
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, when.timeIntervalSinceNow), repeats: false)
-            center.add(UNNotificationRequest(identifier: RptCannula.identifiers[i], content: content, trigger: trigger))
+            if let first = list.first { debug(.service, "Cannula reminder: \(list.count) planned, the first at \(first)") }
         }
+    }
+
+    private static func content(_ when: Date, from: Date, limit: Date, interval: TimeInterval) -> UNNotificationContent {
+        let content = UNMutableNotificationContent()
+        let age = short(when.timeIntervalSince(from))
+        if when < limit {
+            content.title = NSLocalizedString("Change the cannula before bed", comment: "Notification")
+            content.body = String(
+                format: NSLocalizedString("Its time runs out during the night, at %@.", comment: "The cannula"), RptFmt.time(limit)
+            )
+        } else {
+            let late = Int(when.timeIntervalSince(limit) / 3600)
+            content.title = NSLocalizedString("Change the cannula", comment: "Notification")
+            content.body = late > 0 ?
+                String(format: NSLocalizedString("%1$@, overdue by %2$@", comment: "The cannula"), age, lateText(late)) :
+                String(format: NSLocalizedString("%@, its time is over", comment: "The cannula"), age)
+        }
+        content.sound = .default
+        content.threadIdentifier = "FreeAPS.report.cannula"
+        content.categoryIdentifier = NotificationReply.cannulaCategory
+        let picture = NotificationPicture(
+            kind: when < limit ? .cannula : .cannulaOver,
+            title: age,
+            detail: String(
+                format: when < limit ? NSLocalizedString("the limit is %@", comment: "The cannula") :
+                    NSLocalizedString("the limit was %@", comment: "The cannula"),
+                long(interval)
+            ),
+            fraction: CGFloat(when.timeIntervalSince(from) / max(interval, 1))
+        )
+        if let attachment = picture.attachment() { content.attachments = [attachment] }
+        return content
+    }
+
+    /// "2 h"
+    static func lateText(_ hours: Int) -> String {
+        "\(hours) " + NSLocalizedString("h", comment: "abbreviation for hours")
+    }
+
+    /// "2d 4h", for a small place
+    static func short(_ seconds: TimeInterval) -> String {
+        let hours = max(Int((seconds + 30) / 3600), 0)
+        return hours >= 24 ?
+            String(format: NSLocalizedString("%1$dd %2$dh", comment: "Days and hours, short"), hours / 24, hours % 24) :
+            String(format: NSLocalizedString("%dh", comment: "Hours, short"), hours)
+    }
+
+    /// "2 days 4 h"
+    static func long(_ seconds: TimeInterval) -> String {
+        let hours = max(Int((seconds + 30) / 3600), 0)
+        let days = hours / 24
+        let rest = hours % 24
+        let hoursText = "\(rest) " + NSLocalizedString("h", comment: "abbreviation for hours")
+        guard days > 0 else { return hoursText }
+        let daysText = "\(days) " +
+            (days == 1 ? NSLocalizedString("day", comment: "One day") : NSLocalizedString("days", comment: ""))
+        return rest == 0 ? daysText : daysText + " " + hoursText
     }
 
     /// The first reminder comes when the time is over, the others every four hours after it. In the quiet

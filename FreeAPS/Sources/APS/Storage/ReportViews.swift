@@ -1601,7 +1601,7 @@ struct RptCannulaSheet: View {
                         Text(cannula.changed.map { stamp($0) } ?? "-").foregroundColor(.secondary)
                     }
                     DatePicker(l.t("Сменена на", "Gewechselt am", "Changed at"), selection: $picked, in: ...Date())
-                    Button(l.t("Смених я", "Gewechselt", "I changed it")) { cannula.set(min(picked, Date())) }
+                    Button(l.t("Смених я", "Gewechselt", "I changed it")) { cannula.changedByHand(min(picked, Date())) }
                 } footer: {
                     Text(l.t(
                         "Помпата записва смяната сама, когато запълниш канюлата. Това е само ако не я е записала.",

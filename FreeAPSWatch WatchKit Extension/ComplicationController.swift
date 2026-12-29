@@ -1,5 +1,6 @@
 import ClockKit
 import SwiftUI
+import WatchKit
 
 class ComplicationController: NSObject, CLKComplicationDataSource {
     // MARK: - Complication Configuration
@@ -42,6 +43,19 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
         handler(.showOnLockScreen)
     }
 
+    /// The round picture which opens iAPS, in the size of this watch: 40, 41, 44 mm and the larger ones
+    private func quickIcon(_ sizes: [CGFloat]) -> UIImage? {
+        guard let picture = UIImage(named: "Prognoza") else { return nil }
+        let device = WKInterfaceDevice.current()
+        let width = device.screenBounds.width
+        let side = sizes[width < 170 ? 0 : width < 180 ? 1 : width < 190 ? 2 : 3]
+        let size = CGSize(width: side, height: side)
+        UIGraphicsBeginImageContextWithOptions(size, false, device.screenScale)
+        defer { UIGraphicsEndImageContext() }
+        picture.draw(in: CGRect(origin: .zero, size: size))
+        return UIGraphicsGetImageFromCurrentImageContext() ?? picture
+    }
+
     // MARK: - Timeline Population
 
     private func faceEntry(_ state: WatchState?, _ date: Date) -> CLKComplicationTimelineEntry {
@@ -59,7 +73,7 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
         case .graphicRectangular:
             handler(faceEntry(WatchStateModel.savedState(), Date()))
         case .graphicCorner:
-            guard let image = UIImage(named: "Complication/Graphic Corner") else {
+            guard let image = quickIcon([20, 21, 22, 24]) else {
                 handler(nil)
                 return
             }
@@ -70,7 +84,7 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
             let timelineEntry = CLKComplicationTimelineEntry(date: Date(), complicationTemplate: template)
             handler(timelineEntry)
         case .graphicCircular:
-            guard let image = UIImage(named: "Complication/Graphic Circular") else {
+            guard let image = quickIcon([42, 44.5, 47, 50]) else {
                 handler(nil)
                 return
             }

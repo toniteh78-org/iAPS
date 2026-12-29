@@ -3,7 +3,8 @@ import Foundation
 import UIKit
 
 enum Icon_: String, CaseIterable, Identifiable {
-    case primary = "appIcon1"
+    case primary = "appIcon27"
+    case appIcon1
     case appIcon2
     case appIcon3
     case appIcon4
@@ -29,7 +30,6 @@ enum Icon_: String, CaseIterable, Identifiable {
     case appIcon24
     case appIcon25
     case appIcon26
-    case appIcon27
     case appIcon28
     case appIcon29
     case appIcon30
@@ -37,7 +37,8 @@ enum Icon_: String, CaseIterable, Identifiable {
 
     var preview: String {
         switch self {
-        case .primary: "Image 1"
+        case .primary: "Image 27"
+        case .appIcon1: "Image 1"
         case .appIcon2: "Image 2"
         case .appIcon3: "Image 3"
         case .appIcon4: "Image 4"
@@ -63,7 +64,6 @@ enum Icon_: String, CaseIterable, Identifiable {
         case .appIcon24: "Image 24"
         case .appIcon25: "Image 25"
         case .appIcon26: "Image 26"
-        case .appIcon27: "Image 27"
         case .appIcon28: "Image 28"
         case .appIcon29: "Image 29"
         case .appIcon30: "Image 30"
@@ -98,7 +98,8 @@ class Icons: ObservableObject, Equatable {
         if iconName == nil {
             appIcon = .primary
         } else {
-            appIcon = Icon_(rawValue: iconName!)!
+            // The one of an older build may not be there any more
+            appIcon = iconName.flatMap { Icon_(rawValue: $0) } ?? .primary
         }
     }
 }

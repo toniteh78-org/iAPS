@@ -66,6 +66,10 @@ final class BaseWatchManager: NSObject, WatchManager, Injectable {
         broadcaster.register(PumpReservoirObserver.self, observer: self)
         broadcaster.register(BolusFailureObserver.self, observer: self)
         followBolus()
+        // Changed on the phone or from a notification: the watch shows the same at once
+        Foundation.NotificationCenter.default.publisher(for: .cannulaDidChange)
+            .sink { [weak self] _ in self?.configureState() }
+            .store(in: &lifetime)
         garmin.stateRequet = { [weak self] () -> Data in
             guard let self = self, let data = try? JSONEncoder().encode(self.state.withoutGlassFields) else {
                 warning(.service, "Cannot encode watch state")

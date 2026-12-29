@@ -177,7 +177,8 @@ struct LiveActivityCard: View {
                let curve = GlucoseCurve(state: state, readings: readings, old: old)
             {
                 GlucoseCurveView(curve: curve)
-                    .frame(height: 58)
+                    // iOS cuts off a card which is higher than 160 points
+                    .frame(height: state.strip == nil ? 58 : 34)
                 footer(curve, old: old)
             } else {
                 HStack {
@@ -187,9 +188,11 @@ struct LiveActivityCard: View {
                 }
                 .font(.system(size: 12))
             }
+
+            if let strip = state.strip { LiveActivityStrip(strip: strip) }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .padding(.vertical, state.strip == nil ? 11 : 9)
         .foregroundStyle(.white)
         .privacySensitive()
         // the lighter the card, the stronger the shadow which keeps the numbers readable
@@ -242,6 +245,40 @@ struct LiveActivityCard: View {
         }
         .font(.system(size: 11.5))
         .frame(height: 14)
+    }
+}
+
+/// What asks for an answer, in one coloured line
+private struct LiveActivityStrip: View {
+    let strip: LiveActivityAttributes.Strip
+
+    var body: some View {
+        HStack(spacing: 8) {
+            AlertGlyph(kind: strip.kind)
+                .frame(width: 14, height: 14)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(strip.kind.color))
+            Text(strip.title)
+                .font(.system(size: 14.5, weight: .bold))
+            Spacer(minLength: 6)
+            Text(strip.detail)
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+        }
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.leading, 4)
+        .padding(.trailing, 11)
+        .frame(height: 28)
+        .background {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(strip.kind.stripColor)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6)
+                }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
