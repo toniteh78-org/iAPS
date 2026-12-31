@@ -781,7 +781,8 @@ extension Home {
                 actionBarLayout(
                     for: mainContent(geo),
                     isOverride: fetchedPercent.first?.enabled ?? false,
-                    isTarget: state.tempTarget != nil
+                    isTarget: state.tempTarget != nil,
+                    free: geo.safeAreaInsets.bottom
                 )
                 .onChange(of: storedVersionChecks.first?.date) {
                     state.refreshVersionNotice()
@@ -951,18 +952,19 @@ extension Home {
         @ViewBuilder private func actionBarLayout<Content: View>(
             for content: Content,
             isOverride: Bool,
-            isTarget: Bool
+            isTarget: Bool,
+            free: CGFloat
         ) -> some View {
             if #available(iOS 27.1, *) {
                 ToolbarEdgeActionBarLayout(
                     content: content,
                     verticalBar: { verticalActionBar(isOverride: isOverride, isTarget: isTarget) },
-                    bottomBar: { bottomActionBar(isOverride: isOverride, isTarget: isTarget) }
+                    bottomBar: { bottomActionBar(isOverride: isOverride, isTarget: isTarget, free: free) }
                 )
             } else {
                 content
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        bottomActionBar(isOverride: isOverride, isTarget: isTarget)
+                        bottomActionBar(isOverride: isOverride, isTarget: isTarget, free: free)
                     }
             }
         }
@@ -978,7 +980,7 @@ extension Home {
             .background(.bar, in: RoundedRectangle(cornerRadius: 16))
         }
 
-        private func bottomActionBar(isOverride: Bool, isTarget: Bool) -> some View {
+        private func bottomActionBar(isOverride: Bool, isTarget: Bool, free: CGFloat) -> some View {
             // With an open loop there are six buttons, which need a gap of their own
             HStack(spacing: state.allowManualTemp ? 6 : 0) {
                 actionBarItems(isOverride: isOverride, isTarget: isTarget)
@@ -986,20 +988,18 @@ extension Home {
             .buttonStyle(.plain)
             .padding(.horizontal, state.allowManualTemp ? 8 : 5)
             .padding(.top, 8)
-            .padding(.bottom, barBottom)
+            .padding(.bottom, 4)
             .frame(maxWidth: .infinity)
             // Solid bar under the cards, always visible.
             .background { theme.bar.ignoresSafeArea(edges: .bottom) }
             .overlay(alignment: .top) { Rectangle().fill(theme.line).frame(height: 0.6) }
+            .offset(y: barShift(free))
         }
 
-        /// The buttons stand 18 points above the edge of the screen, just over the line of the iPhone. The system keeps
-        /// more room than that, so the bar goes a little into it.
-        private var barBottom: CGFloat {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            let system = scenes.first?.windows.first?.safeAreaInsets.bottom ?? 0
-            return system > 14 ? 18 - system : 4
-        }
+        /// The buttons stand 18 points above the edge of the screen, just over the line of the iPhone. Only the picture
+        /// moves down, by what the system keeps free there. Never ask the window for it here: in build 55 that was done
+        /// while the screen was drawn, and the home screen stopped following its values.
+        private func barShift(_ free: CGFloat) -> CGFloat { max(0, free - 14) }
 
         /// A coloured button with a white symbol and its name, like the buttons of the watch. What is running has
         /// a ring around its button. In the vertical bar there is place only for the symbol.
