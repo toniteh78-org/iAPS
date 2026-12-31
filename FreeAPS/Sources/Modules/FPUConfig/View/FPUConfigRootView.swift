@@ -14,7 +14,8 @@ extension FPUConfig {
         private var conversionFormatter: NumberFormatter {
             let formatter = NumberFormatter()
             formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 1
+            // With one digit 0.75 was shown as 0.8 and saved like that, as soon as the field was left
+            formatter.maximumFractionDigits = 2
 
             return formatter
         }

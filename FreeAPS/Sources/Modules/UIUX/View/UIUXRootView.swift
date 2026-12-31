@@ -65,16 +65,14 @@ extension UIUX {
 
                 Section {
                     HStack {
-                        Text("Low")
+                        Text("Low").unitBelow(state.units.rawValue)
                         Spacer()
                         DecimalTextField("0", value: $state.low, formatter: glucoseFormatter)
-                        Text(state.units.rawValue).foregroundColor(.secondary)
                     }
                     HStack {
-                        Text("High")
+                        Text("High").unitBelow(state.units.rawValue)
                         Spacer()
                         DecimalTextField("0", value: $state.high, formatter: glucoseFormatter)
-                        Text(state.units.rawValue).foregroundColor(.secondary)
                     }
                     Toggle("Override HbA1c Unit", isOn: $state.overrideHbA1cUnit)
                     Toggle("Standing / Laying TIR Chart", isOn: $state.oneDimensionalGraph)

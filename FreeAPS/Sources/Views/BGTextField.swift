@@ -7,6 +7,8 @@ struct BGTextField: View {
     var isDisabled: Bool
     var liveEditing: Bool // when true: update the value as the user types; when false: only update the value when the user finishes typing (closes the keyboard)
 
+    var clearsToZero: Bool // when true: the trash button also sets the value to 0
+
     @Environment(\.isGlassForm) private var isGlassForm
 
     init(
@@ -14,13 +16,15 @@ struct BGTextField: View {
         mgdlValue: Binding<Decimal>,
         units: Binding<GlucoseUnits>,
         isDisabled: Bool,
-        liveEditing: Bool = false
+        liveEditing: Bool = false,
+        clearsToZero: Bool = false
     ) {
         self.placeholder = placeholder
         _mgdlValue = mgdlValue
         _units = units
         self.isDisabled = isDisabled
         self.liveEditing = liveEditing
+        self.clearsToZero = clearsToZero
     }
 
     private var mmolLFormatter: NumberFormatter {
@@ -46,17 +50,20 @@ struct BGTextField: View {
 
     var body: some View {
         HStack {
-            if units == .mmolL {
-                DecimalTextField(placeholder, value: displayValue, formatter: mmolLFormatter, liveEditing: liveEditing)
-                    .disabled(isDisabled)
-            } else {
-                DecimalTextField(placeholder, value: displayValue, formatter: mgdLFormatter, liveEditing: liveEditing)
-                    .disabled(isDisabled)
-            }
+            DecimalTextField(
+                placeholder,
+                value: displayValue,
+                formatter: units == .mmolL ? mmolLFormatter : mgdLFormatter,
+                liveEditing: liveEditing,
+                clearsToZero: clearsToZero
+            )
+            .disabled(isDisabled)
 
-            Text(units == .mmolL ? LocalizedStringKey("mmol/L") : LocalizedStringKey("mg/dL"))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: isGlassForm, vertical: false)
+            // On the pages with tiles the unit stands under the name, see unitBelow
+            if !isGlassForm {
+                Text(units == .mmolL ? LocalizedStringKey("mmol/L") : LocalizedStringKey("mg/dL"))
+                    .foregroundStyle(.secondary)
+            }
         }
         // The name of the setting in front of it gets the rest of the width
         .layoutPriority(isGlassForm ? -1 : 0)

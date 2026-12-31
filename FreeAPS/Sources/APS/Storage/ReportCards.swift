@@ -1085,9 +1085,12 @@ struct RptSetsCard: View {
     let t: RptThemeKind
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            half(l.t("Канюла", "Katheter", "Cannula"), f.sites, Color(t.ink.curve))
-            half(l.t("Резервоар", "Reservoir", "Reservoir"), f.reservoirs, Color(t.ink.bolus))
+        VStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                half(l.t("Канюла", "Katheter", "Cannula"), f.sites, Color(t.ink.curve))
+                half(l.t("Резервоар", "Reservoir", "Reservoir"), f.reservoirs, Color(t.ink.bolus))
+            }
+            RptSensorCard(isList: chips, l: l, t: t)
         }
         .contentShape(Rectangle())
     }
@@ -1118,6 +1121,106 @@ struct RptSetsCard: View {
         }
         .padding(15)
         .rptCard(t)
+    }
+}
+
+/// The sensor in use and the one before it, or the last ones as a list
+struct RptSensorCard: View {
+    let isList: Bool
+    let l: RptLang
+    let t: RptThemeKind
+
+    var body: some View {
+        let spans = RptSensor.spans
+        if isList { list(Array(spans.suffix(12).reversed())) } else { now(spans) }
+    }
+
+    private func days(_ s: RptSensor.Span) -> String {
+        RptFmt.num(s.days, 1, l) + " " + l.t("дни", "Tage", "days")
+    }
+
+    private func age(_ s: RptSensor.Span) -> String {
+        RptCannula.age(Date().timeIntervalSince(s.start), l)
+    }
+
+    private func now(_ spans: [RptSensor.Span]) -> some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(l.t("Сензор", "Sensor", "Sensor")).font(.system(size: 14.5, weight: .semibold)).foregroundColor(t.label)
+                if let last = spans.last {
+                    Text(age(last)).font(.system(size: 23, weight: .bold)).foregroundColor(t.good)
+                    started(last)
+                } else {
+                    Text("-").font(.system(size: 23, weight: .bold)).foregroundColor(t.good)
+                    Text(l.t("няма записан старт", "kein Start erfasst", "no start recorded"))
+                        .font(.system(size: 12)).foregroundColor(t.secondary)
+                }
+            }
+            Spacer(minLength: 4)
+            if spans.count > 1 { before(spans[spans.count - 2]) }
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .rptCard(t)
+    }
+
+    private func started(_ s: RptSensor.Span) -> some View {
+        let when = RptFmt.numeric(s.start) + " " + l.t("в", "um", "at") + " " + RptFmt.time(s.start)
+        return HStack(spacing: 4) {
+            Text(l.t("пуснат на", "gestartet am", "started on")).foregroundColor(t.secondary)
+            Text(when).fontWeight(.semibold).foregroundColor(t.label)
+        }
+        .font(.system(size: 12.5))
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private func before(_ s: RptSensor.Span) -> some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            Text(l.t("предишният", "der vorige", "the one before")).font(.system(size: 12)).foregroundColor(t.secondary)
+            Text(days(s)).font(.system(size: 16, weight: .semibold)).foregroundColor(t.label)
+            Text(l.t("от", "vom", "from") + " " + RptFmt.numeric(s.start) + ", " + RptFmt.time(s.start))
+                .font(.system(size: 12)).foregroundColor(t.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private func list(_ spans: [RptSensor.Span]) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(l.t("Сензори", "Sensoren", "Sensors")).font(.system(size: 14.5, weight: .semibold)).foregroundColor(t.label)
+            if spans.isEmpty {
+                Text(l.t("няма записан старт", "kein Start erfasst", "no start recorded"))
+                    .font(.system(size: 13)).foregroundColor(t.secondary)
+            }
+            ForEach(Array(spans.enumerated()), id: \.offset) { _, s in
+                Rectangle().fill(t.line).frame(height: 0.5)
+                row(s)
+            }
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .rptCard(t)
+    }
+
+    private func row(_ s: RptSensor.Span) -> some View {
+        let isInUse = s.end == nil
+        return HStack(spacing: 8) {
+            Circle().fill(isInUse ? t.good : t.secondary.opacity(0.5)).frame(width: 8, height: 8)
+            HStack(spacing: 4) {
+                Text(RptFmt.numeric(s.start)).fontWeight(.semibold)
+                Text(l.t("в", "um", "at") + " " + RptFmt.time(s.start))
+            }
+            .foregroundColor(t.label)
+            Spacer(minLength: 4)
+            Text(isInUse ? l.t("сега", "jetzt", "now") + ", " + age(s) : days(s))
+                .fontWeight(isInUse ? .semibold : .regular)
+                .foregroundColor(isInUse ? t.good : t.secondary)
+        }
+        .font(.system(size: 14.5))
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
     }
 }
 

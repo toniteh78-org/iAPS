@@ -74,6 +74,7 @@ extension PreferencesEditor {
                                             )
                                         })
                                         Text(field.displayName)
+                                            .unitBelow(state.unitsIndex == 0 ? "mg/dL" : "mmol/L")
                                     }
                                     BGTextField(
                                         "0",

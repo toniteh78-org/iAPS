@@ -40,6 +40,10 @@ final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserve
 
         ReportArchive.shared = self
         RptCannula.shared.start()
+        // iAPS itself keeps the sensor starts of the last 30 days
+        let known = resolver.resolve(FileStorage.self)?
+            .retrieve(OpenAPS.Monitor.cgmState, as: [NigtscoutTreatment].self) ?? []
+        RptSensor.add(known.filter { $0.eventType == .nsSensorChange }.compactMap { $0.createdAt })
 
         if let broadcaster = resolver.resolve(Broadcaster.self) {
             broadcaster.register(NewGlucoseObserver.self, observer: self)
@@ -54,6 +58,7 @@ final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserve
     func newGlucoseStored(_ glucose: [BloodGlucose]) {
         let records = glucose.map { (id: $0.id, date: $0.dateString, item: $0) }
         archive(records, kind: "glucose")
+        RptSensor.add(glucose.compactMap { $0.sessionStartDate })
     }
 
     func pumpHistoryDidUpdate(_ events: [PumpHistoryEvent]) {
@@ -178,6 +183,54 @@ final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserve
         let started = ISO8601DateFormatter().string(from: Date())
         let text = "{\"archiveStartedAt\":\"\(started)\",\"format\":1}\n"
         try? Data(text.utf8).write(to: url, options: .atomic)
+    }
+}
+
+// MARK: - Sensor starts
+
+/// When each sensor was started, as its transmitter tells with every reading. A restart is a new start.
+/// Only for the report. Kept for good, iAPS itself forgets a start after 30 days.
+enum RptSensor {
+    struct Span {
+        let start: Date
+        /// The start of the next one, nil for the sensor in use
+        let end: Date?
+
+        var days: Double { (end ?? Date()).timeIntervalSince(start) / 86400 }
+    }
+
+    private static let key = "rpt.sensor.starts"
+    /// The time of one and the same start moves a little from reading to reading
+    private static let sameStart: TimeInterval = 1800
+    private static let lock = NSLock()
+
+    static func add(_ dates: [Date]) {
+        guard !dates.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+
+        var list = stored
+        let now = Date()
+        for date in dates where date < now.addingTimeInterval(300) && date > now.addingTimeInterval(-400 * 86400) {
+            if list.contains(where: { abs($0.timeIntervalSince(date)) < sameStart }) { continue }
+            list.append(date)
+        }
+        guard list.count > stored.count else { return }
+        UserDefaults.standard.set(list.sorted(), forKey: key)
+        debug(.service, "Report: \(list.count) sensor starts, the last at \(list.max() ?? now)")
+    }
+
+    private static var stored: [Date] { UserDefaults.standard.array(forKey: key) as? [Date] ?? [] }
+
+    /// Oldest first, the last one is in use
+    static var spans: [Span] {
+        let list = stored.sorted()
+        return list.enumerated().map { Span(start: $1, end: $0 + 1 < list.count ? list[$0 + 1] : nil) }
+    }
+
+    /// Those which were in use in a period
+    static func spans(from first: Date, to end: Date) -> [Span] {
+        spans.filter { $0.start < end && ($0.end ?? .distantFuture) > first }
     }
 }
 

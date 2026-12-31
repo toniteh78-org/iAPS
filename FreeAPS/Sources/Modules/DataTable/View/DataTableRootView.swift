@@ -7,6 +7,7 @@ extension DataTable {
         let resolver: Resolver
         @StateObject var state: StateModel
         @Environment(\.colorScheme) var colorScheme
+        @Environment(\.appPalette) private var palette
 
         @State private var isRemoveHistoryItemAlertPresented: Bool = false
         @State private var alertTitle: String = ""
@@ -182,42 +183,28 @@ extension DataTable {
         }
 
         var addGlucoseView: some View {
-            NavigationView {
-                VStack {
-                    Form {
-                        Section {
-                            HStack {
-                                Text("New Glucose")
-                                DecimalTextField(
-                                    " ... ",
-                                    value: $state.manualGlucose,
-                                    formatter: manualGlucoseFormatter,
-                                    autofocus: true,
-                                    liveEditing: true
-                                )
-                                Text(state.units.rawValue).foregroundStyle(.secondary)
-                            }
-                        }
+            let theme = AppTheme(palette, colorScheme)
+            let limitLow: Decimal = state.units == .mmolL ? 0.8 : 14
+            let limitHigh: Decimal = state.units == .mmolL ? 40 : 720
 
-                        Section {
-                            HStack {
-                                let limitLow: Decimal = state.units == .mmolL ? 0.8 : 14
-                                let limitHigh: Decimal = state.units == .mmolL ? 40 : 720
-                                Button {
-                                    state.addManualGlucose()
-                                    isAmountUnconfirmed = false
-                                    showManualGlucose = false
-                                }
-                                label: { Text("Save") }
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                                    .disabled(state.manualGlucose < limitLow || state.manualGlucose > limitHigh)
-                            }
-                        }
-                    }
+            return GlassEntry(title: "Add Glucose", page: .target, close: { showManualGlucose = false }) {
+                GlassEntryNumber(
+                    title: "New Glucose",
+                    value: $state.manualGlucose,
+                    formatter: manualGlucoseFormatter,
+                    unit: state.units.rawValue,
+                    color: theme.inRange,
+                    textColor: theme.inRangeText
+                )
+                GlassAction(
+                    title: NSLocalizedString("Save", comment: ""),
+                    color: theme.insulin,
+                    enabled: state.manualGlucose >= limitLow && state.manualGlucose <= limitHigh
+                ) {
+                    state.addManualGlucose()
+                    isAmountUnconfirmed = false
+                    showManualGlucose = false
                 }
-                .navigationTitle("Add Glucose")
-                .navigationBarTitleDisplayMode(.inline)
-                .navigationBarItems(trailing: Button("Close", action: { showManualGlucose = false }))
             }
         }
 
@@ -428,63 +415,45 @@ extension DataTable {
         }
 
         var addExternalInsulinView: some View {
-            NavigationView {
-                VStack {
-                    Form {
-                        Section {
-                            HStack {
-                                Text("Amount")
-                                Spacer()
-                                DecimalTextField(
-                                    "0",
-                                    value: $state.externalInsulinAmount,
-                                    formatter: insulinFormatter,
-                                    autofocus: true,
-                                    liveEditing: true
-                                )
-                                Text("U").foregroundColor(.secondary)
-                            }
-                        }
+            let theme = AppTheme(palette, colorScheme)
+            let isTooMuch = state.externalInsulinAmount > state.maxBolus
 
-                        Section {
-                            DatePicker("Date", selection: $state.externalInsulinDate, in: ...Date())
-                        }
-
-                        let amountWarningCondition = (state.externalInsulinAmount > state.maxBolus)
-
-                        Section {
-                            HStack {
-                                Button {
-                                    state.addExternalInsulin()
-                                    isAmountUnconfirmed = false
-                                    showExternalInsulin = false
-                                }
-                                label: {
-                                    Text("Log external insulin")
-                                }
-                                .foregroundColor(amountWarningCondition ? Color.white : Color.accentColor)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .disabled(
-                                    state.externalInsulinAmount <= 0 || state.externalInsulinAmount > state.maxBolus * 3
-                                )
-                            }
-                        }
-                        header: {
-                            if amountWarningCondition
-                            {
-                                Text("⚠️ Warning! The entered insulin amount is greater than your Max Bolus setting!")
-                            }
-                        }
-                        .listRowBackground(
-                            amountWarningCondition ? Color
-                                .red : colorScheme == .dark ? Color(UIColor.secondarySystemBackground) : Color.white
-                        )
-                    }
+            return GlassEntry(title: "External Insulin", page: isTooMuch ? .warning : .bolus, close: {
+                showExternalInsulin = false
+                state.externalInsulinAmount = 0
+            }) {
+                GlassEntryNumber(
+                    title: "Amount",
+                    value: $state.externalInsulinAmount,
+                    formatter: insulinFormatter,
+                    unit: NSLocalizedString("U", comment: ""),
+                    color: isTooMuch ? theme.low : theme.insulin,
+                    textColor: isTooMuch ? theme.lowText : theme.insulinText,
+                    numberColor: isTooMuch ? theme.lowText : nil
+                )
+                GlassGroup {
+                    DatePicker("Date", selection: $state.externalInsulinDate, in: ...Date())
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(theme.label)
+                        .frame(minHeight: 52)
                 }
-                .navigationTitle("External Insulin")
-                .navigationBarTitleDisplayMode(.inline)
-                .navigationBarItems(trailing: Button("Close", action: { showExternalInsulin = false
-                    state.externalInsulinAmount = 0 }))
+                if isTooMuch {
+                    Text("⚠️ Warning! The entered insulin amount is greater than your Max Bolus setting!")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(theme.lowText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10)
+                }
+                GlassAction(
+                    title: NSLocalizedString("Log external insulin", comment: ""),
+                    color: isTooMuch ? theme.low : theme.insulin,
+                    enabled: state.externalInsulinAmount > 0 && state.externalInsulinAmount <= state.maxBolus * 3
+                ) {
+                    state.addExternalInsulin()
+                    isAmountUnconfirmed = false
+                    showExternalInsulin = false
+                }
             }
         }
 
@@ -554,132 +523,87 @@ extension DataTable {
             return "\(count) " + NSLocalizedString("Micronutrients", comment: "")
         }
 
-        private var edit: some View {
-            VStack(spacing: 0) {
-                if let item = state.treatment {
-                    Button { editIsPresented = false }
-                    label: { Text("Cancel") }.frame(maxWidth: .infinity, alignment: .trailing)
-                        .tint(.blue).buttonStyle(.borderless).padding(.top, 20).padding(.trailing, 20).padding(.bottom, 10)
-                        .background(Color(.systemGroupedBackground))
-                    Form {
-                        Section {
-                            TextField(
-                                "Meal",
-                                text: $state.meal.note,
-                            )
+        @ViewBuilder private var edit: some View {
+            if let item = state.treatment {
+                let theme = AppTheme(palette, colorScheme)
 
-                            HStack {
-                                Text("Carbs")
-                                Spacer()
-                                DecimalTextField(
-                                    "0",
-                                    value: $state.meal.carbs,
-                                    formatter: hourFormatter,
-                                    autofocus: true,
-                                    liveEditing: true
-                                )
-                                Text("grams").foregroundColor(.secondary)
-                            }
+                GlassEntry(title: "Meal", closeTitle: "Cancel", page: .food, close: { editIsPresented = false }) {
+                    GlassGroup {
+                        TextField("Meal", text: $state.meal.note)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(theme.label)
+                            .frame(minHeight: 50)
+                    }
+                    GlassGroup { macros(theme) }
 
-                            HStack {
-                                Text("Fat").foregroundColor(.orange)
-                                Spacer()
-                                DecimalTextField(
-                                    "0",
-                                    value: $state.meal.fat,
-                                    formatter: hourFormatter,
-                                    autofocus: false,
-                                    liveEditing: true
-                                )
-                                Text("grams").foregroundColor(.secondary)
-                            }
+                    if !state.meal.micronutrient.isEmpty {
+                        GlassCaption(title: "Micronutrients")
+                        GlassGroup { micros(theme) }
+                    }
 
-                            HStack {
-                                Text("Protein").foregroundColor(.red)
-                                Spacer()
-                                DecimalTextField(
-                                    "0",
-                                    value: $state.meal.protein,
-                                    formatter: hourFormatter,
-                                    autofocus: false,
-                                    liveEditing: true
-                                )
-                                .foregroundColor(.loopRed)
+                    GlassAction(title: NSLocalizedString("Save", comment: ""), color: theme.insulin) {
+                        editIsPresented.toggle()
 
-                                Text("grams").foregroundColor(.secondary)
-                            }
-
-                            HStack {
-                                Text("Fiber")
-                                Spacer()
-                                DecimalTextField(
-                                    "0",
-                                    value: $state.meal.fiber,
-                                    formatter: hourFormatter,
-                                    autofocus: false,
-                                    liveEditing: true
-                                )
-
-                                Text("grams")
-                            }
-                            .foregroundColor(.secondary)
-                        } header: {
-                            Text("Meal")
-                        }
-
-                        // MARK: Micronutrients
-
-                        if !state.meal.micronutrient.isEmpty {
-                            Section {
-                                ForEach(Array(state.meal.micronutrient.enumerated()), id: \.offset) { index, nutrient in
-                                    HStack {
-                                        Text(NSLocalizedString(nutrient.substance.displayName, comment: ""))
-
-                                        Spacer()
-
-                                        DecimalTextField(
-                                            "0",
-                                            value: Binding(
-                                                get: {
-                                                    state.meal.micronutrient[index].amount
-                                                },
-                                                set: { newValue in
-                                                    state.meal.micronutrient[index].amount = newValue
-                                                }
-                                            ),
-                                            formatter: hourFormatter,
-                                            autofocus: false,
-                                            liveEditing: true
-                                        )
-
-                                        Text(nutrient.substance.unit)
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-                            } header: {
-                                Text("Micronutrients")
-                            }
-                        }
-
-                        Section {
-                            Button {
-                                editIsPresented.toggle()
-
-                                /// To Do: Fix the saving. Not working properly
-                                state.updateCarbs(
-                                    treatment: item,
-                                    computed: filtered(id: item.id)
-                                )
-                            }
-                            label: {
-                                Text("Save")
-                            }
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .listRowBackground(Color(.systemBlue))
-                            .tint(.white)
-                        }
+                        /// To Do: Fix the saving. Not working properly
+                        state.updateCarbs(
+                            treatment: item,
+                            computed: filtered(id: item.id)
+                        )
                     }
                 }
+            }
+        }
+
+        @ViewBuilder private func macros(_ theme: AppTheme) -> some View {
+            let gram = NSLocalizedString("g", comment: "")
+
+            GlassEntryRow(
+                title: NSLocalizedString("Carbs", comment: ""),
+                color: theme.carbsText,
+                value: $state.meal.carbs,
+                formatter: hourFormatter,
+                unit: gram,
+                autofocus: true
+            )
+            GlassLine()
+            GlassEntryRow(
+                title: NSLocalizedString("Fat", comment: ""),
+                color: theme.fatText,
+                value: $state.meal.fat,
+                formatter: hourFormatter,
+                unit: gram
+            )
+            GlassLine()
+            GlassEntryRow(
+                title: NSLocalizedString("Protein", comment: ""),
+                color: theme.proteinText,
+                value: $state.meal.protein,
+                formatter: hourFormatter,
+                unit: gram
+            )
+            GlassLine()
+            GlassEntryRow(
+                title: NSLocalizedString("Fiber", comment: ""),
+                color: theme.secondary,
+                value: $state.meal.fiber,
+                formatter: hourFormatter,
+                unit: gram
+            )
+        }
+
+        @ViewBuilder private func micros(_ theme: AppTheme) -> some View {
+            ForEach(Array(state.meal.micronutrient.enumerated()), id: \.offset) { index, nutrient in
+                if index > 0 { GlassLine() }
+                GlassEntryRow(
+                    title: NSLocalizedString(nutrient.substance.displayName, comment: ""),
+                    color: theme.label,
+                    value: Binding(
+                        get: { state.meal.micronutrient[index].amount },
+                        set: { newValue in state.meal.micronutrient[index].amount = newValue }
+                    ),
+                    formatter: hourFormatter,
+                    unit: nutrient.substance.unit
+                )
             }
         }
 

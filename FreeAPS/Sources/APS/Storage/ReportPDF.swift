@@ -881,6 +881,7 @@ struct RptReport {
             RptTile(title: l.t("Канюла, средно", "Katheter, Mittel", "Cannula, average"), value: p.u1(RptFacts.mean(f.sites)), unit: unit),
             RptTile(title: l.t("Резервоар, средно", "Reservoir, Mittel", "Reservoir, average"), value: p.u1(RptFacts.mean(f.reservoirs)), unit: unit)
         ])
+        sensorSection(p)
         let stopped = b?.stopped ?? []
         guard !stopped.isEmpty else { return }
         p.y += 4
@@ -888,6 +889,25 @@ struct RptReport {
             [RptColumn(width: 523, right: false)], [l.t("Прекъснати болуси", "Abgebrochene Boli", "Stopped boluses")],
             stopped.reversed().map { [RptText.stopped($0, l)] }, rowHeight: 13, bottom: min(RptPage.bottom, p.y + 170)
         )
+    }
+
+    /// The sensors that were in use in the period: when each was started and how long it has lasted
+    private func sensorSection(_ p: RptPage) {
+        guard let first = days.first?.date, let end = days.last?.end else { return }
+        let spans = Array(RptSensor.spans(from: first, to: end).suffix(10))
+        guard !spans.isEmpty else { return }
+        p.heading(l.t("Пуснати сензори", "Gestartete Sensoren", "Sensors started"))
+        for from in stride(from: 0, to: spans.count, by: 5) {
+            let tiles = spans[from ..< min(from + 5, spans.count)].map { s -> RptTile in
+                let isInUse = s.end == nil
+                let lasted = l.t("изкара ", "hielt ", "lasted ") + p.n(s.days, 1) + " " + l.t("дни", "Tage", "days")
+                return RptTile(
+                    title: isInUse ? l.t("сега", "jetzt", "now") : lasted, value: RptFmt.numeric(s.start),
+                    unit: RptFmt.time(s.start), color: isInUse ? p.ink.scoreText[2] : nil
+                )
+            }
+            p.tiles(tiles, width: RptPage.width * Double(tiles.count) / 5)
+        }
     }
 
     private func trendSection(_ p: RptPage) {

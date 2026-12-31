@@ -188,10 +188,9 @@ extension MainChartConfig {
                         Toggle("Use carb bars", isOn: $state.useCarbBars)
                     }
                     HStack {
-                        Text("Hide the bolus amount strings when amount is under")
+                        Text("Hide the bolus amount strings when amount is under").unitBelow(NSLocalizedString("U", comment: ""))
                         Spacer()
                         DecimalTextField("0.2", value: $state.minimumSMB, formatter: insulinFormatter)
-                        Text("U").foregroundColor(.secondary)
                     }
                     Toggle("Display carb equivalents", isOn: $state.fpus)
                     if state.fpus {

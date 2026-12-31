@@ -1535,7 +1535,11 @@ enum RptSettingsCollector {
                 lines: [
                     (l.t("Максимален болус", "Maximaler Bolus", "Max bolus"), "\(pump.maxBolus * Decimal(f)) U"),
                     (l.t("Максимален базал", "Maximale Basalrate", "Max basal"), "\(pump.maxBasal * Decimal(f)) U/h"),
-                    (l.t("Действие на инсулина", "Insulinwirkdauer", "Insulin action"), "\(pump.insulinActionCurve) h")
+                    (l.t("Действие на инсулина", "Insulinwirkdauer", "Insulin action"), "\(pump.insulinActionCurve) h"),
+                    (
+                        l.t("Концентрация в iAPS", "Konzentration in iAPS", "Concentration in iAPS"),
+                        "U" + RptFmt.num(CoreDataStorage().insulinConcentration().concentration * 100, 0, l)
+                    )
                 ]
             ))
         }
@@ -1547,15 +1551,15 @@ enum RptSettingsCollector {
             ))
         }
 
+        let own = RptPresets(l: l, mmol: mmol, factor: f)
+        let targets = resolver.resolve(TempTargetsStorage.self)?.presets() ?? []
+        for section in [own.overrides(), own.targets(targets), own.meals()] where !section.lines.isEmpty { out.append(section) }
+
+        // Passwords, tokens and keys are not in these settings, they are in the keychain of the iPhone.
         if let app = manager?.settings {
-            let wanted: Set<String> = [
-                "autocr", "autoisf", "autoisf_max", "autoisf_min", "closedLoop", "delay", "fatProteinConversion", "fattyMealFactor", "fattyMeals",
-                "highGlucose", "individualAdjustmentFactor", "insulinReqPercentage", "lowGlucose", "maxCarbs",
-                "minuteInterval", "overrideFactor", "timeCap", "units", "useCalc", "useFPUconversion"
-            ]
             out.append(RptSettingsSection(
                 title: l.t("Настройки на приложението", "App-Einstellungen", "App settings"),
-                lines: properties(of: app).filter { wanted.contains($0.0) }
+                lines: properties(of: app)
             ))
         }
         return out
@@ -1571,8 +1575,149 @@ enum RptSettingsCollector {
                 guard let first = mirror.children.first else { continue }
                 inner = first.value
             }
+            if let night = inner as? NightTimeConfiguration {
+                let hours = String(format: "%02d:%02d - %02d:%02d", night.startHour, night.startMinute, night.endHour, night.endMinute)
+                inner = night.enabled ? hours : "false"
+            }
+            // Not entered
+            if let date = inner as? Date {
+                guard date > Date(timeIntervalSince1970: -3_000_000_000) else { continue }
+                inner = RptFmt.birth(date)
+            }
             out.append((label, String("\(inner)".prefix(48))))
         }
         return out.sorted { $0.0 < $1.0 }
+    }
+}
+
+/// The profiles, the targets and the foods that the user has saved. Only read.
+struct RptPresets {
+    let l: RptLang
+    let mmol: Bool
+    /// As in the collector: 2 for real units with U200
+    let factor: Double
+
+    private func objects(_ entity: String, sortedBy key: String) -> [NSManagedObject] {
+        let context = CoreDataStack.shared.persistentContainer.viewContext
+        let request = NSFetchRequest<NSManagedObject>(entityName: entity)
+        request.sortDescriptors = [NSSortDescriptor(key: key, ascending: true)]
+        return (try? context.fetch(request)) ?? []
+    }
+
+    private func number(_ o: NSManagedObject, _ key: String) -> Double { (o.value(forKey: key) as? NSNumber)?.doubleValue ?? 0 }
+    private func flag(_ o: NSManagedObject, _ key: String) -> Bool { (o.value(forKey: key) as? NSNumber)?.boolValue ?? false }
+    private func text(_ o: NSManagedObject, _ key: String) -> String { o.value(forKey: key) as? String ?? "" }
+    private func glucose(_ mg: Double) -> String { RptFmt.glucose(mg, mmol: mmol, l) + " " + RptFmt.unit(mmol) }
+    private func minutes(_ v: Double) -> String { RptFmt.num(v, 0, l) + " min" }
+
+    // MARK: Override
+
+    func overrides() -> RptSettingsSection {
+        let all = objects("OverridePresets", sortedBy: "name").filter {
+            let name = text($0, "name")
+            return !name.isEmpty && name != "Empty"
+        }
+        var lines: [(String, String)] = []
+        for o in all {
+            let title = [text(o, "emoji"), text(o, "name")].filter { !$0.isEmpty }.joined(separator: " ")
+            lines.append((title, RptFmt.num(number(o, "percentage"), 0, l) + " %"))
+            for option in options(o, all) { lines.append(("   " + option.0, option.1)) }
+        }
+        return RptSettingsSection(title: l.t("Override профили", "Override-Profile", "Override profiles"), lines: lines)
+    }
+
+    private func options(_ o: NSManagedObject, _ all: [NSManagedObject]) -> [(String, String)] {
+        var out: [(String, String)] = []
+        // iAPS saves 6 or less when the profile leaves the target alone
+        let target = number(o, "target")
+        out.append((
+            l.t("Цел", "Ziel", "Target"),
+            target > 6 ? glucose(target) : l.t("остава същата", "bleibt gleich", "stays the same")
+        ))
+        let isEndless = flag(o, "indefinite") || number(o, "duration") == 0
+        out.append((
+            l.t("Срок", "Dauer", "Duration"),
+            isEndless ? l.t("без край", "ohne Ende", "no end") : minutes(number(o, "duration"))
+        ))
+        let both = flag(o, "isfAndCr")
+        let parts = [("ISF", both || flag(o, "isf")), ("CR", both || flag(o, "cr")), ("Basal", both || flag(o, "basal"))]
+        let changed = parts.filter { $0.1 }.map { $0.0 }.joined(separator: ", ")
+        out.append((l.t("Сменя", "Ändert", "Changes"), changed.isEmpty ? "-" : changed))
+        out += smb(o)
+        if flag(o, "overrideMaxIOB") { out.append(("Max IOB", RptFmt.num(number(o, "maxIOB") * factor, 1, l) + " U")) }
+        out += ends(o, all)
+        if flag(o, "overrideAutoISF") { out += autoISF(text(o, "id")) }
+        return out
+    }
+
+    private func smb(_ o: NSManagedObject) -> [(String, String)] {
+        var out: [(String, String)] = []
+        if flag(o, "smbIsOff") {
+            let hours = RptFmt.num(number(o, "start"), 0, l) + " - " + RptFmt.num(number(o, "end"), 0, l) + " h"
+            out.append(("SMB", l.t("изключени", "aus", "off") + (flag(o, "smbIsAlwaysOff") ? ", " + hours : "")))
+        }
+        if flag(o, "advancedSettings") {
+            out.append((l.t("SMB минути", "SMB-Minuten", "SMB minutes"), minutes(number(o, "smbMinutes"))))
+            out.append((l.t("UAM SMB минути", "UAM-SMB-Minuten", "UAM SMB minutes"), minutes(number(o, "uamMinutes"))))
+        }
+        return out
+    }
+
+    private func ends(_ o: NSManagedObject, _ all: [NSManagedObject]) -> [(String, String)] {
+        var out: [(String, String)] = []
+        let title = l.t("Спира сам", "Endet von selbst", "Ends by itself")
+        if flag(o, "endWIthNewCarbs") { out.append((title, l.t("при хранене", "bei einer Mahlzeit", "with a meal"))) }
+        if flag(o, "glucoseOverrideThresholdActive") {
+            out.append((title, l.t("над ", "über ", "above ") + glucose(number(o, "glucoseOverrideThreshold"))))
+        }
+        if flag(o, "glucoseOverrideThresholdActiveDown") {
+            out.append((title, l.t("под ", "unter ", "below ") + glucose(number(o, "glucoseOverrideThresholdDown"))))
+        }
+        let next = text(o, "succeeding")
+        if !next.isEmpty, let following = all.first(where: { text($0, "id") == next }) {
+            out.append((l.t("След него", "Danach", "Then"), text(following, "name")))
+        }
+        return out
+    }
+
+    private func autoISF(_ id: String) -> [(String, String)] {
+        guard let saved = objects("Auto_ISF", sortedBy: "date").last(where: { text($0, "id") == id }) else { return [] }
+        return saved.entity.attributesByName.keys.sorted().filter { !["id", "date", "nightTime"].contains($0) }.map { key in
+            let isSwitch = saved.entity.attributesByName[key]?.attributeType == .booleanAttributeType
+            return (key, isSwitch ? "\(flag(saved, key))" : RptFmt.num(number(saved, key), 2, l))
+        }
+    }
+
+    // MARK: Temp targets
+
+    func targets(_ list: [TempTarget]) -> RptSettingsSection {
+        let lines = list.map { target -> (String, String) in
+            let value = NSDecimalNumber(decimal: target.targetBottom ?? target.targetTop ?? 0).doubleValue
+            return (target.displayName, glucose(value) + ", " + minutes(NSDecimalNumber(decimal: target.duration).doubleValue))
+        }
+        return RptSettingsSection(title: l.t("Временни цели", "Temporäre Ziele", "Temp targets"), lines: lines)
+    }
+
+    // MARK: Saved foods
+
+    func meals() -> RptSettingsSection {
+        let lines = objects("Presets", sortedBy: "dish").compactMap { o -> (String, String)? in
+            let name = text(o, "dish")
+            guard !name.isEmpty, name != "Empty" else { return nil }
+            return (name, nutrients(o))
+        }
+        return RptSettingsSection(title: l.t("Запазени храни", "Gespeicherte Speisen", "Saved foods"), lines: lines)
+    }
+
+    private func nutrients(_ o: NSManagedObject) -> String {
+        let names = [
+            (l.t("ВХ", "KH", "carbs"), "carbs"), (l.t("мазн.", "Fett", "fat"), "fat"),
+            (l.t("белт.", "Eiweiß", "protein"), "protein"), (l.t("фибри", "Ballast", "fiber"), "fiber")
+        ]
+        let list = names.filter { $0.1 == "carbs" || number(o, $0.1) > 0 }
+            .map { $0.0 + " " + RptFmt.num(number(o, $0.1), 1, l) }
+            .joined(separator: ", ")
+        let size = flag(o, "per100") ? l.t(" на 100", " pro 100", " per 100") : ""
+        return list + " g" + size
     }
 }

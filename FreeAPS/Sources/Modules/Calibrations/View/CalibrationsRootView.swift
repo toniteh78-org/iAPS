@@ -30,16 +30,16 @@ extension Calibrations {
                 GlassForm {
                     Section(header: Text("Add calibration")) {
                         HStack {
-                            Text("Meter glucose")
+                            Text("Meter glucose").unitBelow(state.units.rawValue)
                             Spacer()
                             DecimalTextField(
                                 "0",
                                 value: $state.newCalibration,
                                 formatter: formatter,
                                 autofocus: false,
-                                liveEditing: true
+                                liveEditing: true,
+                                clearsToZero: true
                             )
-                            Text(state.units.rawValue).foregroundColor(.secondary)
                         }
                         Button {
                             state.addCalibration()

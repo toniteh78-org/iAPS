@@ -94,7 +94,7 @@ struct GlassToggleRow: View {
     }
 }
 
-/// A name on the left and a number, typed with the keyboard, on the right
+/// A name on the left, its unit below it, and a number, typed with the keyboard, on the right
 struct GlassNumberRow: View {
     let title: LocalizedStringKey
     @Binding var value: Decimal
@@ -108,17 +108,17 @@ struct GlassNumberRow: View {
         let theme = AppTheme(palette, colorScheme)
 
         HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 16.5, weight: .medium))
-                .foregroundStyle(theme.label)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 16.5, weight: .medium)).foregroundStyle(theme.label)
+                if let unit {
+                    Text(unit).font(.system(size: 14)).foregroundStyle(theme.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
             Spacer(minLength: 8)
             DecimalTextField("0", value: $value, formatter: formatter, liveEditing: true)
-                .frame(minWidth: 60, maxWidth: 110)
-            if let unit {
-                Text(unit).font(.system(size: 14)).foregroundStyle(theme.secondary).fixedSize()
-            }
+                .environment(\.isGlassForm, true)
         }
         .padding(.vertical, 8)
         .frame(minHeight: 48)
@@ -135,15 +135,18 @@ struct GlassGlucoseRow: View {
     @Environment(\.appPalette) private var palette
 
     var body: some View {
+        let theme = AppTheme(palette, colorScheme)
+
         HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 16.5, weight: .medium))
-                .foregroundStyle(AppTheme(palette, colorScheme).label)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 16.5, weight: .medium)).foregroundStyle(theme.label)
+                Text(verbatim: units.rawValue).font(.system(size: 14)).foregroundStyle(theme.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
             Spacer(minLength: 8)
             BGTextField("0", mgdlValue: $value, units: $units, isDisabled: false, liveEditing: true)
-                .frame(minWidth: 100, maxWidth: 140)
+                .environment(\.isGlassForm, true)
         }
         .padding(.vertical, 8)
         .frame(minHeight: 48)
@@ -216,6 +219,108 @@ struct GlassPlay: View {
         // Not plain: in a list only the button itself may react, not the whole row
         .buttonStyle(.borderless)
         .accessibilityLabel(Text("Start"))
+    }
+}
+
+/// A window in which something is entered: a button to leave at the top and below it the cards
+struct GlassEntry<Content: View>: View {
+    let title: LocalizedStringKey
+    var closeTitle: LocalizedStringKey = "Close"
+    let page: GlassPage.Kind
+    let close: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var isTyping = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GlassHeader(title: title) {
+                GlassPill(title: closeTitle, action: close)
+            } trailing: {
+                if isTyping {
+                    GlassPill(title: "Done") { UIApplication.shared.endEditing() }
+                }
+            }
+            ScrollView {
+                VStack(spacing: 11) { content() }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollIndicators(.hidden)
+        }
+        .background { GlassPage(kind: page) }
+        .watchKeyboard($isTyping)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+}
+
+/// The main number of such a window
+struct GlassEntryNumber: View {
+    let title: LocalizedStringKey
+    @Binding var value: Decimal
+    let formatter: NumberFormatter
+    let unit: String
+    let color: Color
+    let textColor: Color
+    var numberColor: Color?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(textColor)
+            GlassNumberField(
+                value: $value,
+                formatter: formatter,
+                unit: unit,
+                size: 56,
+                color: numberColor,
+                autofocus: true
+            )
+        }
+        .padding(15)
+        .glassCard(26, tint: color, strength: 0.3)
+    }
+}
+
+/// One of several numbers of such a window, with its unit behind it. All units get the same room.
+struct GlassEntryRow: View {
+    let title: String
+    let color: Color
+    @Binding var value: Decimal
+    let formatter: NumberFormatter
+    let unit: String
+    var autofocus = false
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: title)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(color)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            Spacer(minLength: 8)
+            DecimalTextField(
+                "0",
+                value: $value,
+                formatter: formatter,
+                autofocus: autofocus,
+                liveEditing: true,
+                clearsToZero: true
+            )
+            .environment(\.isGlassForm, true)
+            Text(verbatim: unit)
+                .font(.system(size: 15))
+                .foregroundStyle(AppTheme(palette, colorScheme).secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 28, alignment: .leading)
+        }
+        .padding(.vertical, 7)
+        .frame(minHeight: 50)
     }
 }
 
@@ -301,6 +406,17 @@ struct GlassKeyboardRow: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+    }
+}
+
+extension View {
+    /// The unit of a number under the name of the setting. Beside the number it pushed the field to the left,
+    /// each unit by another width.
+    func unitBelow(_ unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            self
+            Text(verbatim: unit).font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 }
 

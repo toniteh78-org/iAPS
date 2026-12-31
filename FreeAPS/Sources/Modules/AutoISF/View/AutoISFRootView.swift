@@ -232,6 +232,7 @@ extension AutoISF {
                                         useGraphics: nil
                                     )
                                 }
+                                .unitBelow(state.units.rawValue)
                             Spacer()
                             BGTextField(
                                 "0",
@@ -380,6 +381,7 @@ extension AutoISF {
                                             useGraphics: nil
                                         )
                                     }
+                                    .unitBelow(state.units.rawValue)
                                 Spacer()
                                 BGTextField(
                                     "0",
@@ -398,6 +400,7 @@ extension AutoISF {
                                             useGraphics: nil
                                         )
                                     }
+                                    .unitBelow(state.units.rawValue)
                                 Spacer()
                                 BGTextField(
                                     "0",
@@ -416,6 +419,7 @@ extension AutoISF {
                                             useGraphics: nil
                                         )
                                     }
+                                    .unitBelow(state.units.rawValue)
                                 Spacer()
                                 BGTextField(
                                     "0",

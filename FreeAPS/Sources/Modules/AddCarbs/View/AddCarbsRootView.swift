@@ -631,7 +631,7 @@ extension AddCarbs {
                         .labelsHidden()
                         .tint(theme.insulinText)
                         Spacer()
-                        DecimalTextField("0", value: $amount, formatter: formatter, liveEditing: true)
+                        DecimalTextField("0", value: $amount, formatter: formatter, liveEditing: true, clearsToZero: true)
                             .frame(maxWidth: 90)
                         Text(selected.unit).foregroundStyle(theme.secondary)
                     }

@@ -249,7 +249,8 @@ extension Bolus {
                         mgdlValue: $state.manualGlucose,
                         units: $state.units,
                         isDisabled: false,
-                        liveEditing: true
+                        liveEditing: true,
+                        clearsToZero: true
                     )
                     .frame(maxWidth: 160)
                 }

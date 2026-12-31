@@ -17,6 +17,7 @@ public struct DecimalTextField: View {
     var allowDecimalSeparator: Bool
     var liveEditing: Bool // when true: update the value as the user types; when false: only update the value when the user finishes typing (closes the keyboard)
     var font: UIFont?
+    var clearsToZero: Bool // when true: the trash button also sets the value to 0; when false: the old value comes back
 
     public init(
         _ placeholder: String,
@@ -33,7 +34,8 @@ public struct DecimalTextField: View {
         cleanInput: Bool = true,
         allowDecimalSeparator: Bool = true,
         liveEditing: Bool = false,
-        font: UIFont? = nil
+        font: UIFont? = nil,
+        clearsToZero: Bool = false
     ) {
         self.placeholder = placeholder
         _value = value
@@ -51,6 +53,7 @@ public struct DecimalTextField: View {
         self.allowDecimalSeparator = allowDecimalSeparator
         self.liveEditing = liveEditing
         self.font = font
+        self.clearsToZero = clearsToZero
     }
 
     @Environment(\.isGlassForm) private var isGlassForm
@@ -74,7 +77,7 @@ public struct DecimalTextField: View {
             placeholder: placeholder,
             value: $value,
             textColor: textColor,
-            textAlignment: isBoxed ? .center : textAlignment,
+            textAlignment: isBoxed ? .right : textAlignment,
             keyboardType: keyboardType,
             autocapitalizationType: autocapitalizationType,
             autocorrectionType: autocorrectionType,
@@ -86,6 +89,7 @@ public struct DecimalTextField: View {
             allowDecimalSeparator: allowDecimalSeparator,
             liveEditing: liveEditing,
             font: isBoxed ? boxFont : font,
+            clearsToZero: clearsToZero,
             isBoxed: isBoxed
         )
     }
@@ -99,7 +103,7 @@ public struct DecimalTextField: View {
 
 /// A number in a field of its own, on the pages with tiles
 private final class BoxedTextField: UITextField {
-    private static let margin: CGFloat = 12
+    private static let margin: CGFloat = 14
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -120,11 +124,12 @@ private final class BoxedTextField: UITextField {
     }
 
     override var intrinsicContentSize: CGSize {
-        // Only what is seen: the system also counts the hidden placeholder, so equal numbers got fields of unequal width
+        // All fields are equally wide, so the numbers stand one below the other. Only a very long number gets more.
         let shown = text.flatMap { $0.isEmpty ? nil : $0 } ?? placeholder ?? ""
-        let width = ceil((shown as NSString).size(withAttributes: [.font: font ?? UIFont.systemFont(ofSize: 17)]).width)
+        let font = self.font ?? UIFont.systemFont(ofSize: 17)
+        let width = ceil((shown as NSString).size(withAttributes: [.font: font]).width)
         return CGSize(
-            width: max(width + 2 * Self.margin + 4, isEditing ? 84 : 58),
+            width: max(width + 2 * Self.margin + 4, ceil(font.pointSize * 4.2)),
             height: max(super.intrinsicContentSize.height + 10, 36)
         )
     }
@@ -157,6 +162,7 @@ struct DecimalTextFieldCore: UIViewRepresentable {
     var allowDecimalSeparator: Bool
     var liveEditing: Bool // when true: update the value as the user types; when false: only update the value when the user finishes typing (closes the keyboard)
     var font: UIFont?
+    var clearsToZero: Bool
 
     let isBoxed: Bool
 
@@ -238,8 +244,7 @@ struct DecimalTextFieldCore: UIViewRepresentable {
             if textField.isEnabled != isEnabled { textField.isEnabled = isEnabled }
         }
         textField.textColor = textColor
-        // Without a field around it a number stands at the right, under the others
-        textField.textAlignment = isBoxed && !textField.isEnabled ? .right : textAlignment
+        textField.textAlignment = textAlignment
         textField.keyboardType = keyboardType
         textField.autocapitalizationType = autocapitalizationType
         textField.autocorrectionType = autocorrectionType
@@ -280,6 +285,10 @@ struct DecimalTextFieldCore: UIViewRepresentable {
 
         @objc fileprivate func clearText() {
             textField?.text = ""
+            // Else the old number stayed behind the empty field and was saved
+            guard parent.clearsToZero else { return }
+            parent.value = 0
+            previousSeenValue = 0
         }
 
         @objc func cancelEdit() {

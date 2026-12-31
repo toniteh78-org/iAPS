@@ -18,39 +18,45 @@ extension ManualTempBasal {
             _state = StateObject(wrappedValue: StateModel(resolver: resolver))
         }
 
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.appPalette) private var palette
+
+        private func durationText(_ minutes: Double) -> String {
+            let whole = Int(minutes)
+            return "\(whole / 60) " + NSLocalizedString("h", comment: "") + " " +
+                String(format: "%02d ", whole % 60) + NSLocalizedString("min", comment: "Short form for minutes")
+        }
+
         var body: some View {
-            Form {
-                Section {
-                    HStack {
-                        Text("Amount")
-                        Spacer()
-                        DecimalTextField("0", value: $state.rate, formatter: formatter, autofocus: true, liveEditing: true)
-                        Text("U/hr").foregroundColor(.secondary)
-                    }
-                    Picker(selection: $state.durationIndex, label: Text("Duration")) {
-                        ForEach(0 ..< state.durationValues.count) { index in
-                            Text(
-                                String(
-                                    format: "%.0f h %02.0f min",
-                                    state.durationValues[index] / 60 - 0.1,
-                                    state.durationValues[index].truncatingRemainder(dividingBy: 60)
-                                )
-                            ).tag(index)
+            let theme = AppTheme(palette, colorScheme)
+
+            GlassEntry(title: "Manual Temp Basal", page: .bolus, close: state.hideModal) {
+                GlassEntryNumber(
+                    title: "Amount",
+                    value: $state.rate,
+                    formatter: formatter,
+                    unit: NSLocalizedString("U/hr", comment: ""),
+                    color: theme.insulin,
+                    textColor: theme.insulinText
+                )
+                GlassGroup {
+                    GlassPicker("Duration", selection: $state.durationIndex) {
+                        ForEach(0 ..< state.durationValues.count, id: \.self) { index in
+                            Text(verbatim: durationText(state.durationValues[index])).tag(index)
                         }
                     }
+                    .font(.system(size: 17, weight: .medium))
+                    .frame(minHeight: 52)
                 }
-
-                Section {
-                    Button { state.enact() }
-                    label: { Text("Enact") }
-                    Button { state.cancel() }
-                    label: { Text("Cancel Temp Basal") }
-                }
+                GlassAction(title: NSLocalizedString("Enact", comment: ""), color: theme.insulin) { state.enact() }
+                GlassAction(
+                    title: NSLocalizedString("Cancel Temp Basal", comment: ""),
+                    color: theme.low,
+                    textColor: theme.lowText,
+                    look: .soft
+                ) { state.cancel() }
             }
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            .navigationTitle("Manual Temp Basal")
-            .navigationBarTitleDisplayMode(.automatic)
-            .navigationBarItems(trailing: Button("Close", action: state.hideModal))
+            .navigationBarHidden(true)
             .alert(
                 Text("Max Basal Exceeded"),
                 isPresented: $state.maxBasalExceeded

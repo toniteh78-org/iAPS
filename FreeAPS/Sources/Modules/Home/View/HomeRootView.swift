@@ -979,17 +979,26 @@ extension Home {
         }
 
         private func bottomActionBar(isOverride: Bool, isTarget: Bool) -> some View {
-            HStack(spacing: 0) {
+            // With an open loop there are six buttons, which need a gap of their own
+            HStack(spacing: state.allowManualTemp ? 6 : 0) {
                 actionBarItems(isOverride: isOverride, isTarget: isTarget)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, state.allowManualTemp ? 4 : 5)
+            .padding(.horizontal, state.allowManualTemp ? 8 : 5)
             .padding(.top, 8)
-            .padding(.bottom, 4)
+            .padding(.bottom, barBottom)
             .frame(maxWidth: .infinity)
             // Solid bar under the cards, always visible.
             .background { theme.bar.ignoresSafeArea(edges: .bottom) }
             .overlay(alignment: .top) { Rectangle().fill(theme.line).frame(height: 0.6) }
+        }
+
+        /// The buttons stand 18 points above the edge of the screen, just over the line of the iPhone. The system keeps
+        /// more room than that, so the bar goes a little into it.
+        private var barBottom: CGFloat {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let system = scenes.first?.windows.first?.safeAreaInsets.bottom ?? 0
+            return system > 14 ? 18 - system : 4
         }
 
         /// A coloured button with a white symbol and its name, like the buttons of the watch. What is running has
@@ -1008,14 +1017,14 @@ extension Home {
                         VStack(spacing: 3) {
                             picture
                             Text(title)
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: state.allowManualTemp ? 11 : 12, weight: .bold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
-                                .padding(.horizontal, 3)
+                                .padding(.horizontal, state.allowManualTemp ? 2 : 3)
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: 62)
-                        .frame(height: 56)
+                        .frame(height: state.allowManualTemp ? 51 : 56)
                         .background { tile(color, active: active) }
                     } else {
                         picture
@@ -1052,9 +1061,10 @@ extension Home {
         }
 
         private func symbol(_ systemName: String) -> some View {
-            ActionPicture(name: systemName)
+            let size: CGFloat = usesBottomBar ? (state.allowManualTemp ? 26 : 28) : 23
+            return ActionPicture(name: systemName)
                 .fontWeight(usesBottomBar ? .semibold : .medium)
-                .frame(width: usesBottomBar ? 28 : 23, height: usesBottomBar ? 28 : 23)
+                .frame(width: size, height: size)
         }
 
         private func carbTabItem() -> some View {
@@ -1110,11 +1120,12 @@ extension Home {
             tab("Temp", color: ActionColor.bolus) {
                 state.showModal(for: .manualTempBasal)
             } symbol: {
+                // This button is only there with an open loop, so it has the size of the six
                 Image("bolus1")
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: usesBottomBar ? 28 : 22, height: usesBottomBar ? 28 : 22)
+                    .frame(width: usesBottomBar ? 26 : 22, height: usesBottomBar ? 26 : 22)
             }
         }
 

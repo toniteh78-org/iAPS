@@ -31,6 +31,7 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
     private enum Config {
         static let filterTimeFiveMinutes: TimeInterval = 4.5 * 60
         static let filterTimeOneMinute: TimeInterval = 0.8 * 60
+        static let lowestGlucose = 39
     }
 
     init(resolver: Resolver) {
@@ -185,9 +186,18 @@ final class BaseGlucoseStorage: GlucoseStorage, Injectable {
             return []
         }
         if settingsManager.settings.smoothGlucose {
+            let measured = retrieved.map { $0.glucose ?? 0 }
             // smooth with 3 repeats
             for _ in 1 ... 3 {
                 retrieved.smoothSavitzkyGolayQuaDratic(withFilterWidth: 3)
+            }
+            // A sensor gives nothing below 39, and 38 means "sensor error" for the algorithm. A reading that was only
+            // smoothed down to 38 stopped the loop.
+            for index in retrieved.indices
+                where measured[index] >= Config.lowestGlucose && (retrieved[index].glucose ?? 0) < Config.lowestGlucose
+            {
+                retrieved[index].glucose = Config.lowestGlucose
+                retrieved[index].sgv = Config.lowestGlucose
             }
         }
         return retrieved

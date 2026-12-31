@@ -134,24 +134,21 @@ extension NotificationsConfig {
 
                 Section {
                     HStack {
-                        Text("Low")
+                        Text("Low").unitBelow(state.units.rawValue)
                         Spacer()
                         DecimalTextField("0", value: $state.lowGlucose, formatter: glucoseFormatter)
-                        Text(state.units.rawValue).foregroundColor(.secondary)
                     }
 
                     HStack {
-                        Text("High")
+                        Text("High").unitBelow(state.units.rawValue)
                         Spacer()
                         DecimalTextField("0", value: $state.highGlucose, formatter: glucoseFormatter)
-                        Text(state.units.rawValue).foregroundColor(.secondary)
                     }
 
                     HStack {
-                        Text("Carbs Required Threshold")
+                        Text("Carbs Required Threshold").unitBelow(NSLocalizedString("g", comment: ""))
                         Spacer()
                         DecimalTextField("0", value: $state.carbsRequiredThreshold, formatter: carbsFormatter)
-                        Text("g").foregroundColor(.secondary)
                     }
                 } header: { Text("Thresholds") }
 

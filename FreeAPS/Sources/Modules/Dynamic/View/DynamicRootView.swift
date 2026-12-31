@@ -141,33 +141,30 @@ extension Dynamic {
                 if let averages = state.averages {
                     Section {
                         HStack {
-                            Text("Average ISF")
+                            Text("Average ISF").unitBelow(state.unit.rawValue + NSLocalizedString("/U", comment: ""))
                             Spacer()
                             Text(
                                 glucoseFormatter
                                     .string(from: averages.isf as NSNumber) ?? ""
                             )
-                            Text(state.unit.rawValue + NSLocalizedString("/U", comment: "")).foregroundColor(.secondary)
                         }
 
                         HStack {
-                            Text("Average CR")
+                            Text("Average CR").unitBelow(NSLocalizedString("g/U", comment: ""))
                             Spacer()
                             Text(
                                 daysFormatter
                                     .string(from: averages.cr as NSNumber) ?? ""
                             )
-                            Text("g/U").foregroundColor(.secondary)
                         }
 
                         HStack {
-                            Text("Average CSF")
+                            Text("Average CSF").unitBelow(state.unit.rawValue + "/g")
                             Spacer()
                             Text(
                                 glucoseFormatter
                                     .string(from: (Double(averages.isf) / Double(averages.cr)) as NSNumber) ?? ""
                             )
-                            Text(state.unit.rawValue + "/g").foregroundColor(.secondary)
                         }
                     } header: {
                         HStack(spacing: 0) {

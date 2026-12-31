@@ -623,7 +623,7 @@ private struct FoodItemNutritionRow: View {
                     .foregroundColor(.secondary.opacity(0.7))
                     .frame(width: 28, alignment: .leading)
             }
-            .frame(width: 100, alignment: .trailing)
+            .frame(width: 130, alignment: .trailing)
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
@@ -657,7 +657,7 @@ private struct FoodItemCaloriesDisplayRow: View {
                     .foregroundColor(.secondary.opacity(0.7))
                     .frame(width: 28, alignment: .leading)
             }
-            .frame(width: 100, alignment: .trailing)
+            .frame(width: 130, alignment: .trailing)
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
@@ -697,7 +697,7 @@ private struct FoodItemServingSizeRow: View {
                 .foregroundColor(.secondary.opacity(0.7))
                 .frame(width: 28, alignment: .leading)
         }
-        .frame(width: 100, alignment: .trailing)
+        .frame(width: 130, alignment: .trailing)
     }
 
     private var servingSizeFieldLabel: some View {
