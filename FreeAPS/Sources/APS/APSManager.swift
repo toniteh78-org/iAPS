@@ -1055,7 +1055,13 @@ final class BaseAPSManager: APSManager, Injectable {
         case .active:
             return TempBasal(duration: 0, rate: 0, temp: .absolute, timestamp: date)
         case let .tempBasal(dose):
-            let rate = adjustForConcentration(Decimal(dose.unitsPerHour))
+            var rate = adjustForConcentration(Decimal(dose.unitsPerHour))
+            // The same real rate as in the history. With two different rates the algorithm would cancel the temp basal.
+            if isDana, let running = pumpHistoryStorage.followBasalProfile(at: date),
+               abs(running.start.timeIntervalSince(dose.startDate)) < 1.5
+            {
+                rate = running.rate
+            }
             let durationMin = max(0, Int((dose.endDate.timeIntervalSince1970 - date.timeIntervalSince1970) / 60))
             return TempBasal(duration: durationMin, rate: rate, temp: .absolute, timestamp: date)
         default:

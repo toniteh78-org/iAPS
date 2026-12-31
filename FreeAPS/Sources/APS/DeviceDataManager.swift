@@ -924,6 +924,8 @@ extension BaseDeviceDataManager: PumpManagerDelegate {
             }
         }
 
+        // Before a new temp basal takes the place of the old one
+        if PumpFailure.isKnown(for: pumpManager) { pumpHistoryStorage.followBasalProfile(at: Date()) }
         pumpHistoryStorage.storePumpEvents(events)
         lastEventDate = events.last?.date
         completion(nil)

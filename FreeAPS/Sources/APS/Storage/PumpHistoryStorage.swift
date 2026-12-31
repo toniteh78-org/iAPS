@@ -15,6 +15,8 @@ protocol PumpHistoryStorage {
     func nightscoutTretmentsNotUploaded() -> [NigtscoutTreatment]
     func saveCancelTempEvents()
     func deleteInsulin(at date: Date)
+    /// Only for a pump which keeps a temp basal as a percentage of its profile (Dana)
+    @discardableResult func followBasalProfile(at date: Date) -> PercentTempBasal.Running?
 }
 
 final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
@@ -97,7 +99,12 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                     let date = event.date
 
                     let isCancel = delivered != nil //! event.isMutable && delivered != nil
-                    guard !isCancel else { return [] }
+                    if isCancel {
+                        // The pump was suspended: the running temp basal ends here and does not come back with the resume.
+                        // The idea to close the stored event is from Trio (PumpHistoryStorage, updateMutablePumpEvent).
+                        guard events.contains(where: { $0.type == .suspend }) else { return [] }
+                        return PercentTempBasal.closed(in: storedEvents, at: dose.endDate)
+                    }
 
                     return [
                         PumpHistoryEvent(
@@ -231,6 +238,45 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                 $0.pumpHistoryDidUpdate(uniqEvents)
             }
         }
+    }
+
+    /// The Dana keeps a temp basal as a percentage of its profile. When the profile changes at the full hour, the real
+    /// basal changes with it. From then on the history gets a part of its own with the real rate.
+    /// Done within a transaction and not on processQueue, so that nobody has to wait for that queue.
+    @discardableResult func followBasalProfile(at date: Date) -> PercentTempBasal.Running? {
+        let file = OpenAPS.Monitor.pumpHistory
+        var running: PercentTempBasal.Running?
+        var added: [PumpHistoryEvent] = []
+        var history: [PumpHistoryEvent] = []
+
+        storage.transaction { storage in
+            guard let stored = storage.retrieve(file, as: [PumpHistoryEvent].self),
+                  let profile = storage.retrieve(OpenAPS.Settings.basalProfile, as: [BasalProfileEntry].self)
+            else { return }
+
+            let result = PercentTempBasal.parts(of: stored, profile: profile, until: date)
+            running = result.running
+            added = result.new
+            guard !added.isEmpty else { return }
+
+            storage.append(added, to: file, uniqBy: \.id)
+            history = storage.retrieve(file, as: [PumpHistoryEvent].self)?
+                .filter { $0.timestamp.addingTimeInterval(1.days.timeInterval) > Date() }
+                .sorted { $0.timestamp > $1.timestamp } ?? []
+            storage.save(history, as: file)
+        }
+
+        guard !added.isEmpty else { return running }
+        for part in added where part.type == .tempBasal {
+            debug(.deviceManager, "Temp basal follows the profile: \(part.rate ?? 0) U/h from \(part.timestamp)")
+        }
+        let updated = history
+        processQueue.async {
+            self.broadcaster.notify(PumpHistoryObserver.self, on: self.processQueue) {
+                $0.pumpHistoryDidUpdate(updated)
+            }
+        }
+        return running
     }
 
     func recent() -> [PumpHistoryEvent] {
@@ -444,5 +490,114 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
         ]
 
         storeEvents(events)
+    }
+}
+
+/// Pure calculations on the stored temp basals. Nothing here talks to the pump.
+enum PercentTempBasal {
+    struct Running {
+        /// The start of the temp basal as it was sent to the pump
+        let start: Date
+        /// The rate since the last change of the profile
+        let rate: Decimal
+    }
+
+    /// Marks a part in the id. The other ids are hexadecimal, so they never have an h.
+    private static let mark = "-h"
+
+    /// The parts of the last temp basal which began with a full hour until now, when the profile changed there
+    static func parts(
+        of history: [PumpHistoryEvent],
+        profile: [BasalProfileEntry],
+        until date: Date
+    ) -> (new: [PumpHistoryEvent], running: Running?) {
+        let sent = history.filter { $0.type == .tempBasal && !$0.id.contains(mark) && $0.timestamp <= date }
+        guard let temp = sent.max(by: { $0.timestamp < $1.timestamp }),
+              let minutes = duration(of: temp, in: history)?.durationMin, minutes > 0,
+              let rate = temp.rate, rate > 0
+        else { return ([], nil) }
+
+        let start = temp.timestamp
+        var end = start.addingTimeInterval(Double(minutes) * 60)
+        let pauses = history.filter { $0.type == .pumpSuspend && $0.timestamp >= start }.map(\.timestamp)
+        if let pause = pauses.min() { end = min(end, pause) }
+
+        let base = scheduled(profile, at: start)
+        guard base > 0 else { return ([], nil) }
+        let percent = (Double(truncating: rate as NSNumber) / base * 100).rounded()
+
+        var new: [PumpHistoryEvent] = []
+        var running: Running?
+        var lastBase = base
+        var hour = nextHour(after: start)
+        while let begin = hour, begin < end, begin <= date {
+            hour = nextHour(after: begin)
+            let hourBase = scheduled(profile, at: begin)
+            guard hourBase != lastBase else { continue }
+            lastBase = hourBase
+
+            let id = temp.id + mark + String(Int(begin.timeIntervalSince1970 / 3600))
+            if let stored = history.first(where: { $0.id == id }) {
+                running = Running(start: start, rate: stored.rate ?? 0)
+                continue
+            }
+            let hourRate = Decimal(Int((percent * hourBase).rounded())) / 100
+            let left = Int((end.timeIntervalSince(begin) / 60).rounded())
+            running = Running(start: start, rate: hourRate)
+            // In this order, like the temp basals from the pump
+            new.append(PumpHistoryEvent(
+                id: String(id.dropFirst()),
+                type: .tempBasalDuration,
+                timestamp: begin,
+                durationMin: left
+            ))
+            new.append(PumpHistoryEvent(
+                id: id,
+                type: .tempBasal,
+                timestamp: begin,
+                rate: hourRate,
+                temp: .absolute
+            ))
+        }
+        return (new, running)
+    }
+
+    /// The temp basal which is running at this time, with the duration it really had
+    static func closed(in history: [PumpHistoryEvent], at end: Date) -> [PumpHistoryEvent] {
+        let begun = history.filter { $0.type == .tempBasal && $0.timestamp <= end }
+        guard let temp = begun.max(by: { $0.timestamp < $1.timestamp }),
+              let length = duration(of: temp, in: history), let minutes = length.durationMin
+        else { return [] }
+
+        let real = Int((end.timeIntervalSince(temp.timestamp) / 60).rounded())
+        guard real < minutes else { return [] }
+        let shorter = PumpHistoryEvent(
+            id: length.id,
+            type: .tempBasalDuration,
+            timestamp: length.timestamp,
+            durationMin: real
+        )
+        return [shorter, temp]
+    }
+
+    private static func duration(of temp: PumpHistoryEvent, in history: [PumpHistoryEvent]) -> PumpHistoryEvent? {
+        let id = String(temp.id.dropFirst())
+        return history.first { $0.type == .tempBasalDuration && $0.id == id }
+    }
+
+    private static func nextHour(after date: Date) -> Date? {
+        Calendar.current.nextDate(
+            after: date,
+            matching: DateComponents(minute: 0, second: 0),
+            matchingPolicy: .nextTime
+        )
+    }
+
+    /// The Dana has one rate for each hour, the one of the profile at its beginning
+    private static func scheduled(_ profile: [BasalProfileEntry], at date: Date) -> Double {
+        let minutes = Calendar.current.component(.hour, from: date) * 60
+        let entries = profile.sorted { $0.minutes < $1.minutes }
+        guard let entry = entries.last(where: { $0.minutes <= minutes }) ?? entries.first else { return 0 }
+        return Double(truncating: entry.rate as NSNumber)
     }
 }
