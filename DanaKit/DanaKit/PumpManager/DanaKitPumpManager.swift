@@ -196,6 +196,10 @@ public class DanaKitPumpManager: DeviceManager, @unchecked Sendable {
         }
     }
 
+    func isUsing(_ manager: HoldBluetoothManager) -> Bool {
+        (bluetooth as? HoldBluetoothManager) === manager
+    }
+
     /// Frees the buttons of the pump for a while. The held connection comes back with the first command after it
     public func releasePump(for duration: TimeInterval) {
         guard let bluetooth = bluetooth as? HoldBluetoothManager else {
