@@ -40,7 +40,7 @@ struct FailedLoop: Identifiable, Equatable {
         }
     }
 
-    private static func reason(_ status: String) -> Reason {
+    static func reason(_ status: String) -> Reason {
         if status.hasPrefix(NSLocalizedString("Pump is Busy.", comment: "Pump Error")) || status.hasPrefix("Pump is Busy.") {
             return .bolus
         }
@@ -83,6 +83,8 @@ struct HomeLoopsSheet: View {
     let success: LoopSuccess
     let failed: [FailedLoop]
 
+    @State private var showsConnection = false
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appPalette) private var palette
@@ -99,10 +101,13 @@ struct HomeLoopsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     summary(theme)
-                    title("Reason", theme)
-                    reasons(theme)
-                    title("When", theme)
-                    times(theme)
+                    if !failed.isEmpty {
+                        title("Reason", theme)
+                        reasons(theme)
+                        title("When", theme)
+                        times(theme)
+                    }
+                    connection(theme)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
@@ -111,6 +116,7 @@ struct HomeLoopsSheet: View {
         }
         .background { GlassPage(kind: .home) }
         .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showsConnection) { PumpLinkSheet() }
     }
 
     private func summary(_ theme: AppTheme) -> some View {
@@ -127,6 +133,33 @@ struct HomeLoopsSheet: View {
         }
         .padding(16)
         .glassCard(22)
+    }
+
+    private func connection(_ theme: AppTheme) -> some View {
+        Button { showsConnection = true } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Connection to the pump")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(theme.label)
+                    Text("live and history")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(theme.secondary)
+                }
+                Spacer(minLength: 12)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.insulinText)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 62)
+            .glassCard(22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
     }
 
     private var doneText: String {

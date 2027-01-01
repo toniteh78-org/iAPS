@@ -5,6 +5,8 @@ import SwiftUI
 /// The row on top of a sheet: a button on each side and the title between them.
 struct GlassHeader<Leading: View, Trailing: View>: View {
     let title: LocalizedStringKey
+    /// With two lines a long title is seen whole between two buttons
+    var lines = 1
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
@@ -16,9 +18,10 @@ struct GlassHeader<Leading: View, Trailing: View>: View {
             Text(title)
                 .font(.system(size: 17.5, weight: .semibold))
                 .foregroundStyle(AppTheme(palette, colorScheme).label)
-                .lineLimit(1)
+                .lineLimit(lines)
+                .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.7)
-                .padding(.horizontal, 100)
+                .padding(.horizontal, lines == 1 ? 100 : 112)
             HStack(spacing: 8) {
                 leading()
                 Spacer(minLength: 0)

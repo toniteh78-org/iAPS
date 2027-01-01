@@ -264,6 +264,7 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
             .store(in: &lifetime)
 
         checkSensorAfterLaunch()
+        PumpLink.shared.status = { [weak self] in PumpFailure.link(of: self?.pumpManager) }
     }
 
     var availablePumpManagers: [PumpManagerDescriptor] {
@@ -377,8 +378,10 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
         }
 
         debug(.deviceManager, "Start updating the pump data")
+        PumpLink.shared.readingStarted()
         processQueue.safeSync {
             pumpManager.ensureCurrentPumpData { _ in
+                PumpLink.shared.readingEnded()
                 debug(.deviceManager, "Pump data updated.")
                 // directly in loop() function
                 //        guard !loopInProgress else {
@@ -1015,6 +1018,7 @@ extension BaseDeviceDataManager: DeviceManagerDelegate {
         debug(.deviceManager, "Device \(deviceIdentifier ?? "?") [\(type.rawValue)]: \(message)")
         PumpCounter.shared.read(message, pump: deviceIdentifier)
         watchPumpConnection(message)
+        PumpLink.shared.read(message)
         completion?(nil)
     }
 }

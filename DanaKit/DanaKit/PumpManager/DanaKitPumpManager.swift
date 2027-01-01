@@ -29,7 +29,7 @@ public class DanaKitPumpManager: DeviceManager, @unchecked Sendable {
         self.state = state
         oldState = DanaKitPumpManagerState(rawValue: state.rawValue)
 
-        bluetooth = self.state.isUsingContinuousMode ? ContinousBluetoothManager() : InteractiveBluetoothManager()
+        bluetooth = DanaKitPumpManager.makeBluetoothManager(state)
         bluetooth.pumpManager = self
 
         DispatchQueue.main.async {
@@ -152,10 +152,65 @@ public class DanaKitPumpManager: DeviceManager, @unchecked Sendable {
         }
     }
 
+    private static func makeBluetoothManager(_ state: DanaKitPumpManagerState) -> BluetoothManager {
+        if state.isUsingContinuousMode {
+            return ContinousBluetoothManager()
+        }
+
+        return state.isHoldingConnection ? HoldBluetoothManager() : InteractiveBluetoothManager()
+    }
+
+    /// TEST: keep the connection open between the commands. See `HoldBluetoothManager`
+    /// A running command or bolus comes first: it is tried again every second, for 45 seconds at most.
+    public func setHoldConnection(_ isOn: Bool, tries: Int = 45, completion: @escaping () -> Void) {
+        pumpQueue.async {
+            guard self.state.isHoldingConnection != isOn, !self.state.isUsingContinuousMode else {
+                completion()
+                return
+            }
+
+            let isBusy = (self.bluetooth as? InteractiveBluetoothManager)?.isBusy ?? false
+            guard !isBusy, self.state.bolusState == .noBolus, self.state.bolusDose == nil else {
+                guard tries > 0 else {
+                    self.log.warning("The held connection was not switched, the pump is busy")
+                    completion()
+                    return
+                }
+
+                self.pumpQueue.asyncAfter(deadline: .now() + 1) {
+                    self.setHoldConnection(isOn, tries: tries - 1, completion: completion)
+                }
+                return
+            }
+
+            self.disconnect(true)
+            self.state.isHoldingConnection = isOn
+            self.state.holdReleasedUntil = nil
+            self.logDeviceCommunication("Dana - Hold: \(isOn ? "on" : "off")", type: .connection)
+
+            self.bluetooth = Self.makeBluetoothManager(self.state)
+            self.bluetooth.pumpManager = self
+
+            self.notifyStateDidChange()
+            completion()
+        }
+    }
+
+    /// Frees the buttons of the pump for a while. The held connection comes back with the first command after it
+    public func releasePump(for duration: TimeInterval) {
+        guard let bluetooth = bluetooth as? HoldBluetoothManager else {
+            return
+        }
+
+        state.holdReleasedUntil = Date.now.addingTimeInterval(duration)
+        bluetooth.releaseNow()
+        notifyStateDidChange()
+    }
+
     public func toggleBluetoothMode() {
         state.isUsingContinuousMode = !state.isUsingContinuousMode
 
-        bluetooth = state.isUsingContinuousMode ? ContinousBluetoothManager() : InteractiveBluetoothManager()
+        bluetooth = DanaKitPumpManager.makeBluetoothManager(state)
         bluetooth.pumpManager = self
 
         notifyStateDidChange()
@@ -323,7 +378,7 @@ extension DanaKitPumpManager: PumpManager {
             return
         }
 
-        if bluetooth as? ContinousBluetoothManager != nil, status.bolusState != .noBolus {
+        if bluetooth is ContinousBluetoothManager || bluetooth is HoldBluetoothManager, status.bolusState != .noBolus {
             log.warning("Skipping status update because bolus is running...")
             completion?(state.lastStatusDate)
             return
@@ -988,6 +1043,10 @@ extension DanaKitPumpManager: PumpManager {
                         self.state.lastStatusPumpDateTime = pumpTime ?? Date.now
                         self.state.basalDeliveryOrdinal = .suspended
                         self.state.basalDose = dose
+                        // Nothing without the held connection
+                        if let held = self.bluetooth as? HoldBluetoothManager {
+                            held.releaseAfterSuspend()
+                        }
                         self.state.lastStatusDate = Date.now
                         self.notifyStateDidChange()
 

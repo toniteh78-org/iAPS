@@ -11,6 +11,9 @@ class DanaKitSettingsViewModel: ObservableObject {
     @Published var showingBlindReservoirCannulaRefill = false
     @Published var bolusSpeed: BolusSpeed = .speed12
     @Published var isUsingContinuousMode: Bool = false
+    @Published var isHoldingConnection: Bool = false
+    @Published var isSwitchingHold: Bool = false
+    @Published var holdReleasedUntil: Date?
     @Published var isUpdatingPumpState: Bool = false
     @Published var isConnected: Bool = false
     @Published var isTogglingConnection: Bool = false
@@ -188,6 +191,26 @@ class DanaKitSettingsViewModel: ObservableObject {
         }
     }
 
+    func setHoldConnection(_ isOn: Bool) {
+        isSwitchingHold = true
+        isHoldingConnection = isOn
+        pumpManager.setHoldConnection(isOn) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else {
+                    return
+                }
+                self.isSwitchingHold = false
+                self.isHoldingConnection = self.pumpManager.state.isHoldingConnection
+                self.holdReleasedUntil = self.pumpManager.state.holdReleasedUntil
+            }
+        }
+    }
+
+    func releasePump() {
+        pumpManager.releasePump(for: .minutes(15))
+        holdReleasedUntil = pumpManager.state.holdReleasedUntil
+    }
+
     func reconnect() {
         isTogglingConnection = true
         pumpManager.reconnect { _ in
@@ -341,6 +364,10 @@ class DanaKitSettingsViewModel: ObservableObject {
 extension DanaKitSettingsViewModel: StateObserver {
     func stateDidUpdate(_ state: DanaKitPumpManagerState, _: DanaKitPumpManagerState) {
         isUsingContinuousMode = state.isUsingContinuousMode
+        if !isSwitchingHold {
+            isHoldingConnection = state.isHoldingConnection
+        }
+        holdReleasedUntil = state.holdReleasedUntil
         isConnected = state.isConnected
         insulinType = state.insulinType ?? .novolog
         bolusSpeed = state.bolusSpeed

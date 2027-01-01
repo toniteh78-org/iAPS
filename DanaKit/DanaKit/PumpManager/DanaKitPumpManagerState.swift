@@ -20,6 +20,8 @@ public struct DanaKitPumpManagerState: RawRepresentable, Equatable {
         lastStatusDate = rawValue["lastStatusDate"] as? Date ?? Date().addingTimeInterval(.hours(-8))
         lastStatusPumpDateTime = rawValue["lastStatusPumpDateTime"] as? Date ?? lastStatusDate
         isUsingContinuousMode = rawValue["isUsingContinuousMode"] as? Bool ?? false
+        isHoldingConnection = rawValue["isHoldingConnection"] as? Bool ?? false
+        holdReleasedUntil = rawValue["holdReleasedUntil"] as? Date
         deviceName = rawValue["deviceName"] as? String
         bleIdentifier = rawValue["bleIdentifier"] as? String
         isConnected = false // To prevent having an old isConnected state
@@ -149,6 +151,8 @@ public struct DanaKitPumpManagerState: RawRepresentable, Equatable {
         batteryRemaining = 0
         cannulaDate = nil
         isUsingContinuousMode = false
+        isHoldingConnection = false
+        holdReleasedUntil = nil
         allowAutomaticTimeSync = true
         isBolusSyncDisabled = false
         batteryAge = nil
@@ -204,6 +208,8 @@ public struct DanaKitPumpManagerState: RawRepresentable, Equatable {
         value["cannulaDate2"] = cannulaDate // Migration to new value
         value["reservoirDate"] = reservoirDate
         value["isUsingContinuousMode"] = isUsingContinuousMode
+        value["isHoldingConnection"] = isHoldingConnection
+        value["holdReleasedUntil"] = holdReleasedUntil
         value["allowAutomaticTimeSync"] = allowAutomaticTimeSync
         value["isBolusSyncDisabled"] = isBolusSyncDisabled
         value["batteryAge"] = batteryAge
@@ -320,6 +326,12 @@ public struct DanaKitPumpManagerState: RawRepresentable, Equatable {
 
     /// Another special feature against red loops / ios suspending the app
     public var isUsingContinuousMode = false
+
+    /// TEST: the connection stays open between the commands, see `HoldBluetoothManager`
+    public var isHoldingConnection = false
+
+    /// Until then the held connection is closed after each command, so that the buttons of the pump work
+    public var holdReleasedUntil: Date?
 
     /// Allows the user to skip bolus syncing to prevent possible double Bolus entries
     public var isBolusSyncDisabled: Bool = false
@@ -478,6 +490,8 @@ extension DanaKitPumpManagerState: CustomDebugStringConvertible {
             "* basalProfileNumber: \(basalProfileNumber)",
             "* isInFetchHistoryMode: \(isInFetchHistoryMode)",
             "* isUsingContinuousMode: \(isUsingContinuousMode)",
+            "* isHoldingConnection: \(isHoldingConnection)",
+            "* holdReleasedUntil: \(String(describing: holdReleasedUntil))",
             "* useSilentTones: \(useSilentTones)",
             "* isBolusSyncDisabled: \(isBolusSyncDisabled)",
             "* allowAutomaticTimeSync: \(allowAutomaticTimeSync)",

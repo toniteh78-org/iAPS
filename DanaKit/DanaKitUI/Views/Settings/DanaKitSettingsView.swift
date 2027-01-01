@@ -415,6 +415,23 @@ struct DanaKitSettingsView: View {
                 Text("Configuration", comment: "The title of the configuration section in DanaKit settings")
             }
 
+            if !viewModel.isUsingContinuousMode {
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { viewModel.isHoldingConnection },
+                        set: { viewModel.setHoldConnection($0) }
+                    )) {
+                        Text("Keep connection open (test)", comment: "DanaKit hold connection toggle")
+                    }
+                    .disabled(viewModel.isSwitchingHold)
+                    if viewModel.isHoldingConnection {
+                        TimelineView(.periodic(from: .now, by: 10)) { context in
+                            holdReleaseRow(now: context.date)
+                        }
+                    }
+                }
+            }
+
             Section {
                 HStack {
                     Text("Pump name", comment: "Text for Dana pump name")
@@ -611,6 +628,27 @@ struct DanaKitSettingsView: View {
                         .fixedSize()
                 }
             }
+        }
+    }
+
+    /// Suspended or released: until when the buttons of the pump work. Otherwise the button which releases them
+    @ViewBuilder func holdReleaseRow(now: Date) -> some View {
+        if viewModel.isSuspended {
+            Text("Pump buttons free until Resume", comment: "DanaKit hold connection, suspended")
+                .foregroundColor(.green)
+        } else if let until = viewModel.holdReleasedUntil, until > now {
+            Text(
+                "Pump buttons free until \(until.formatted(date: .omitted, time: .shortened))",
+                comment: "DanaKit hold connection, released"
+            )
+            .foregroundColor(.green)
+        } else {
+            Button(action: {
+                viewModel.releasePump()
+            }) {
+                Text("Release pump buttons for 15 min", comment: "DanaKit hold connection release")
+            }
+            .disabled(viewModel.isSwitchingHold)
         }
     }
 

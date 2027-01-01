@@ -191,7 +191,9 @@
 		5E1A7C4490D3B6F2A8C1D612 /* PumpCounter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A7C4490D3B6F2A8C1D602 /* PumpCounter.swift */; };
 		5E1A7C4490D3B6F2A8C1D712 /* BolusStop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A7C4490D3B6F2A8C1D702 /* BolusStop.swift */; };
 		5E1A7C4490D3B6F2A8C1D812 /* HomeLoopsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A7C4490D3B6F2A8C1D802 /* HomeLoopsSheet.swift */; };
+		5E1A7C4490D3B6F2A8C1DA12 /* PumpLinkSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A7C4490D3B6F2A8C1DA02 /* PumpLinkSheet.swift */; };
 		5E1A7C4490D3B6F2A8C1D512 /* PumpFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A7C4490D3B6F2A8C1D502 /* PumpFailure.swift */; };
+		5E1A7C4490D3B6F2A8C1D912 /* PumpLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A7C4490D3B6F2A8C1D902 /* PumpLink.swift */; };
 		3818AA5C274C26A300843DB3 /* MockKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3818AA4E274C26A300843DB3 /* MockKit.framework */; };
 		3818AA5D274C26A300843DB3 /* MockKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 3818AA4E274C26A300843DB3 /* MockKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		3818AA5E274C26A300843DB3 /* MockKitUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3818AA4F274C26A300843DB3 /* MockKitUI.framework */; };
@@ -922,7 +924,9 @@
 		5E1A7C4490D3B6F2A8C1D602 /* PumpCounter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PumpCounter.swift; sourceTree = "<group>"; };
 		5E1A7C4490D3B6F2A8C1D702 /* BolusStop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BolusStop.swift; sourceTree = "<group>"; };
 		5E1A7C4490D3B6F2A8C1D802 /* HomeLoopsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLoopsSheet.swift; sourceTree = "<group>"; };
+		5E1A7C4490D3B6F2A8C1DA02 /* PumpLinkSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PumpLinkSheet.swift; sourceTree = "<group>"; };
 		5E1A7C4490D3B6F2A8C1D502 /* PumpFailure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PumpFailure.swift; sourceTree = "<group>"; };
+		5E1A7C4490D3B6F2A8C1D902 /* PumpLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PumpLink.swift; sourceTree = "<group>"; };
 		3818AA42274BBC1100843DB3 /* ConfigOverride.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ConfigOverride.xcconfig; sourceTree = "<group>"; };
 		3818AA49274C267000843DB3 /* CGMBLEKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = CGMBLEKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		3818AA4E274C26A300843DB3 /* MockKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = MockKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1904,6 +1908,7 @@
 				3811DE2E25C9D49500A708ED /* HomeRootView.swift */,
 				7C3D91A2B4E65F8091A2D503 /* HomeCards.swift */,
 				5E1A7C4490D3B6F2A8C1D802 /* HomeLoopsSheet.swift */,
+				5E1A7C4490D3B6F2A8C1DA02 /* PumpLinkSheet.swift */,
 				7C3D91A2B4E65F8091A2D502 /* HomeHeader.swift */,
 				7C3D91A2B4E65F8091A2D5A5 /* HomeCannula.swift */,
 				194D7E6C2B974EA4007A38C1 /* Previews */,
@@ -2057,6 +2062,7 @@
 			children = (
 				3811DF0F25CAAAE200A708ED /* APSManager.swift */,
 				5E1A7C4490D3B6F2A8C1D502 /* PumpFailure.swift */,
+				5E1A7C4490D3B6F2A8C1D902 /* PumpLink.swift */,
 				5E1A7C4490D3B6F2A8C1D702 /* BolusStop.swift */,
 				5E1A7C4490D3B6F2A8C1D602 /* PumpCounter.swift */,
 				38BF021E25E7F0DE00579895 /* DeviceDataManager.swift */,
@@ -3583,7 +3589,9 @@
 				19B0EF2128F6D66200069496 /* Statistics.swift in Sources */,
 				3811DF1025CAAAE200A708ED /* APSManager.swift in Sources */,
 				5E1A7C4490D3B6F2A8C1D512 /* PumpFailure.swift in Sources */,
+				5E1A7C4490D3B6F2A8C1D912 /* PumpLink.swift in Sources */,
 				5E1A7C4490D3B6F2A8C1D812 /* HomeLoopsSheet.swift in Sources */,
+				5E1A7C4490D3B6F2A8C1DA12 /* PumpLinkSheet.swift in Sources */,
 				5E1A7C4490D3B6F2A8C1D712 /* BolusStop.swift in Sources */,
 				5E1A7C4490D3B6F2A8C1D612 /* PumpCounter.swift in Sources */,
 				3870FF4725EC187A0088248F /* BloodGlucose.swift in Sources */,

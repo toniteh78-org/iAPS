@@ -429,6 +429,7 @@ final class BaseAPSManager: APSManager, Injectable {
 //            }
             processError(apsError)
             loopStats(loopStatRecord: loopStatRecord, error: apsError)
+            PumpLink.shared.loopEnded(start: loopStatRecord.start, error: apsError.localizedDescription)
             noteUnreachedLoop(start: loopStatRecord.start, after: apsError)
             planPumpRetry(after: apsError, loopStart: loopStatRecord.start)
         } else {
@@ -436,6 +437,7 @@ final class BaseAPSManager: APSManager, Injectable {
             lastLoopDate = Date()
             lastError.send(nil)
             loopStats(loopStatRecord: loopStatRecord, error: nil)
+            PumpLink.shared.loopEnded(start: loopStatRecord.start, error: nil)
             setPumpClockIfQuiet()
         }
 
@@ -1285,6 +1287,7 @@ final class BaseAPSManager: APSManager, Injectable {
                     self.lastLoopDate = Date()
                     self.lastError.send(nil)
                     self.markLoopAsSucceeded(start: retry.loopStart)
+                    PumpLink.shared.loopSaved(start: retry.loopStart, after: seconds)
                     self.reportEnacted(received: true)
                 case let .failure(error):
                     warning(

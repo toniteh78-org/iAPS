@@ -234,7 +234,7 @@ struct GlassEntry<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GlassHeader(title: title) {
+            GlassHeader(title: title, lines: 2) {
                 GlassPill(title: closeTitle, action: close)
             } trailing: {
                 if isTyping {

@@ -2,6 +2,8 @@ import CoreBluetooth
 import SwiftUI
 
 class PeripheralManager: NSObject {
+    static let timeoutErrorDomain = "Timeout has been hit..."
+
     private let log = DanaLogger(category: "PeripheralManager")
 
     private let connectedDevice: CBPeripheral
@@ -106,7 +108,7 @@ class PeripheralManager: NSObject {
         _ = writeQ.wait(timeout: .now() + timeout)
 
         guard let response = release() else {
-            throw NSError(domain: "Timeout has been hit...", code: 0, userInfo: nil)
+            throw NSError(domain: Self.timeoutErrorDomain, code: 0, userInfo: nil)
         }
 
         return response

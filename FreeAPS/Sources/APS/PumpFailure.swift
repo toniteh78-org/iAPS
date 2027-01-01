@@ -23,7 +23,7 @@ enum PumpFailure {
               case .timeout = result,
               dana.isBluetoothConnected
         else { return false }
-        dana.disconnect()
+        close(dana)
         return true
     }
 
@@ -38,8 +38,18 @@ enum PumpFailure {
               dana.isBluetoothConnected,
               !dana.state.isConnected
         else { return false }
-        dana.disconnect()
+        close(dana)
         return true
+    }
+
+    /// For the window "Connection to the pump". Only looks.
+    static func link(of pump: PumpManager?) -> PumpLinkStatus? {
+        guard let dana = pump as? DanaKitPumpManager else { return nil }
+        return PumpLinkStatus(
+            isConnected: dana.isBluetoothConnected && dana.state.isConnected,
+            isHeld: dana.state.isHoldingConnection,
+            releasedUntil: dana.state.holdReleasedUntil
+        )
     }
 
     /// Reads the pump at once: its history, its counter and its reservoir. The usual reading is skipped when the pump was
@@ -63,7 +73,12 @@ enum PumpFailure {
     /// Ends a conversation with the Dana which has got stuck, so that the next one starts with a new connection
     static func closeStuckConnection(of pump: PumpManager?) {
         guard let dana = pump as? DanaKitPumpManager, !dana.state.isUsingContinuousMode, dana.isBluetoothConnected else { return }
-        dana.disconnect()
+        close(dana)
+    }
+
+    /// The held connection stays open when a command is done. One which does not answer has to be closed in any case.
+    private static func close(_ dana: DanaKitPumpManager) {
+        dana.disconnect(dana.state.isHoldingConnection)
     }
 
     init?(_ error: Error) {

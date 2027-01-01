@@ -120,6 +120,13 @@ struct HomeTodayCard: View {
                     tint: theme.high,
                     color: theme.highText
                 ) { showsLoops = true }
+            } else {
+                HomeCardButton(
+                    title: NSLocalizedString("None lost", comment: "All loops of today came to their end"),
+                    systemImage: "checkmark.circle.fill",
+                    tint: theme.inRange,
+                    color: theme.inRangeText
+                ) { showsLoops = true }
             }
         }
         .padding(.top, 2)
