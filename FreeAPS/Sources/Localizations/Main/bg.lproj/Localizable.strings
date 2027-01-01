@@ -1726,6 +1726,12 @@
 "saved after %@" = "спасен за %@";
 "connection dropped" = "връзката падна";
 "dropped, was open for %@" = "паднала, стояла %@";
+"Signal strength" = "Сила на сигнала";
+"medium signal" = "средна";
+"weak signal" = "слаба";
+"no answer, closed" = "без отговор, затворена";
+"no answer, was open for %@" = "без отговор, стояла %@";
+"signal missed, connection kept" = "пропуснат сигнал, връзката остана";
 "Lost loops a day, the goal is at most 5" = "Неуспешни на ден, целта е до 5";
 "Lost short" = "Неусп.";
 "Saved short" = "Спас.";

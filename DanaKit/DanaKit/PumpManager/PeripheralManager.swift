@@ -43,6 +43,9 @@ class PeripheralManager: NSObject {
 
     private var historyLog: [HistoryItem] = []
 
+    /// How strong this connection is received, in dBm, as iOS has last measured it
+    @Locked var signalStrength: Int?
+
     private var deviceName: String {
         pumpManager.state.deviceName ?? ""
     }
@@ -68,6 +71,16 @@ class PeripheralManager: NSObject {
         if let semaphore = self.writeQueue {
             semaphore.leave()
         }
+    }
+
+    /// Asks iOS how strong the pump is received. The phone measures that on what it receives anyway: nothing is sent
+    /// to the pump
+    func readSignalStrength() {
+        guard connectedDevice.state == .connected else {
+            return
+        }
+
+        connectedDevice.readRSSI()
     }
 
     func writeMessage(_ packet: DanaKitBasePacket) throws -> (any DanaParsePacketProtocol) {
@@ -230,6 +243,14 @@ extension PeripheralManager: CBPeripheralDelegate {
 
         log.debug("Discovered characteristics \(CBUUID.DANAKIT_READ_CHAR) and \(CBUUID.DANAKIT_WRITE_CHAR)")
         peripheral.setNotifyValue(true, for: readCharacteristic)
+    }
+
+    func peripheral(_: CBPeripheral, didReadRSSI rssi: NSNumber, error: Error?) {
+        guard error == nil else {
+            return
+        }
+
+        signalStrength = rssi.intValue
     }
 
     func peripheral(_: CBPeripheral, didUpdateNotificationStateFor _: CBCharacteristic, error: Error?) {

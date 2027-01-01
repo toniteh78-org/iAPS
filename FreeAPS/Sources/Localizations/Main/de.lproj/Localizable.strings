@@ -4463,6 +4463,12 @@ Enact a temp Basal or a temp target */
 "saved after %@" = "gerettet nach %@";
 "connection dropped" = "Verbindung abgebrochen";
 "dropped, was open for %@" = "abgebrochen, war %@ offen";
+"Signal strength" = "Signalstärke";
+"medium signal" = "mittel";
+"weak signal" = "schwach";
+"no answer, closed" = "keine Antwort, geschlossen";
+"no answer, was open for %@" = "keine Antwort, war %@ offen";
+"signal missed, connection kept" = "Signal verpasst, Verbindung blieb";
 "Lost loops a day, the goal is at most 5" = "Verlorene Loops pro Tag, Ziel höchstens 5";
 "Lost short" = "Verl.";
 "Saved short" = "Gerett.";

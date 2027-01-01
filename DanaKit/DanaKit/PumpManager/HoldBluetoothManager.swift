@@ -10,11 +10,15 @@ import UIKit
 /// - The connection is open but the pump is silent: it is closed before the command is sent, and the command connects
 ///   as usual. The check is a keep alive message, so no command which gives insulin is ever sent twice from here.
 ///
+/// One signal without an answer does not end the connection: the pump gets a second one first, and only when that
+/// one stays without an answer too the connection is closed and made again.
+///
 /// The signals and the new connections are the own work of this class. A command always comes first: while one is
 /// running there is no own work, and one which comes during the own work waits until that is done, mostly a part of a
 /// second. Nothing is sent during a bolus, and nothing while the delivery is suspended or the pump is released.
 ///
-/// The log tells how long the pump keeps an idle connection. All lines start with "Hold:".
+/// The log tells how long the pump keeps an idle connection and how strong it is received. All lines start with
+/// "Hold:".
 class HoldBluetoothManager: InteractiveBluetoothManager {
     @Locked private var policy = HoldPolicy()
     @Locked private var connectedAt: Date?
@@ -42,6 +46,11 @@ class HoldBluetoothManager: InteractiveBluetoothManager {
     @Locked private var rhythm = HoldRhythm()
     @Locked private var nextSignal: DispatchWorkItem?
     @Locked private var dueAt: Date?
+    /// The try to connect which is running, and when the last one has failed: one failed try counts once
+    @Locked private var connectingAgain: UUID?
+    @Locked private var lastFailedTry: Date?
+    @Locked private var shownStrength: Int?
+    @Locked private var shownStrengthAt: Date?
     private let signalQueue = DispatchQueue(label: "com.DanaKit.holdQueue", qos: .utility)
     private let awake = HoldBackgroundTime()
 
@@ -141,8 +150,11 @@ class HoldBluetoothManager: InteractiveBluetoothManager {
         connectedAt = Date.now
         lastAnswerAt = nil
         isClosedByUs = false
+        shownStrength = nil
+        shownStrengthAt = nil
 
         super.centralManager(central, didConnect: peripheral)
+        peripheralManager?.readSignalStrength()
         scheduleSignal(after: rhythm.interval)
     }
 
@@ -160,10 +172,12 @@ class HoldBluetoothManager: InteractiveBluetoothManager {
         error: Error?
     ) {
         let who = isClosedByUs ? "by iAPS" : "by the pump or iOS (\(error?.localizedDescription ?? "no reason given"))"
-        report("Hold: connection closed \(who), open for \(seconds(connectedAt)), last answer \(seconds(lastAnswerAt)) ago")
+        report(
+            "Hold: connection closed \(who), open for \(seconds(connectedAt)), last answer \(seconds(lastAnswerAt)) ago, \(strength)"
+        )
 
-        // One which ends at once is no healthy connection
-        if !isClosedByUs, let connectedAt, Date.now.timeIntervalSince(connectedAt) < 10 {
+        // One which ends at once is no healthy connection. A try of this class to connect counts it by itself
+        if !isClosedByUs, !isCountedByTheTry, let connectedAt, Date.now.timeIntervalSince(connectedAt) < 10 {
             _rhythm.mutate { $0.failed() }
         }
 
@@ -233,12 +247,20 @@ class HoldBluetoothManager: InteractiveBluetoothManager {
     }
 
     private func sendSignal(_ id: UUID) {
-        do {
-            _ = try writeMessage(DanaGeneralKeepConnection())
+        if isSignalAnswered() {
             _rhythm.mutate { $0.answered() }
-        } catch {
-            if policy.isSuspect, let peripheral, isConnected {
-                report("Hold: no answer to the signal, the connection is closed and made again")
+            showStrength()
+        } else if policy.isSuspect, isConnected {
+            // "A command is already running" does not come here: that one says nothing about the connection
+            report("Hold: no answer to the signal, a second one is sent, \(strength)")
+            peripheralManager?.readSignalStrength()
+
+            if isSignalAnswered() {
+                _policy.mutate { $0.isSuspect = false }
+                _rhythm.mutate { $0.answered() }
+                report("Hold: the second signal was answered, the connection stays open, \(strength)")
+            } else if let peripheral, isConnected {
+                report("Hold: no answer to the second signal, the connection is closed and made again, \(strength)")
                 _rhythm.mutate { $0.failed() }
                 disconnect(peripheral, force: true)
             }
@@ -248,9 +270,59 @@ class HoldBluetoothManager: InteractiveBluetoothManager {
         endOwnWork(id)
     }
 
+    private func isSignalAnswered() -> Bool {
+        do {
+            _ = try writeMessage(DanaGeneralKeepConnection())
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: The signal strength
+
+    private var strength: String {
+        guard let value = peripheralManager?.signalStrength else {
+            return "signal strength unknown"
+        }
+
+        return "signal strength \(value) dBm"
+    }
+
+    /// Written into the log when it has changed, at least once a minute, and measured again for the next signal
+    private func showStrength() {
+        defer { peripheralManager?.readSignalStrength() }
+
+        guard let value = peripheralManager?.signalStrength else {
+            return
+        }
+
+        let now = Date.now
+        if let shown = shownStrength, let at = shownStrengthAt, abs(shown - value) < 3, now.timeIntervalSince(at) < 60 {
+            return
+        }
+
+        shownStrength = value
+        shownStrengthAt = now
+        report("Hold: signal strength \(value) dBm")
+    }
+
+    private var isCountedByTheTry: Bool {
+        if connectingAgain != nil {
+            return true
+        }
+
+        guard let lastFailedTry else {
+            return false
+        }
+
+        return Date.now.timeIntervalSince(lastFailedTry) < 2
+    }
+
     /// The same way to connect as for a command, but before one needs it
     private func connectAgain(_ id: UUID) {
         report("Hold: connecting again")
+        connectingAgain = id
 
         connectOrReuse({ result in
             self.signalQueue.async {
@@ -264,16 +336,27 @@ class HoldBluetoothManager: InteractiveBluetoothManager {
                     self._rhythm.mutate { $0.answered() }
                     self.scheduleSignal(after: self.rhythm.interval)
                 } else {
+                    self.lastFailedTry = Date.now
                     self._rhythm.mutate { $0.failed() }
                     self.scheduleSignal(after: self.rhythm.pause)
                 }
+                self.endConnectingAgain(id)
                 self.endOwnWork(id)
             }
         }, #function)
 
         // Never keep a command waiting for longer than the normal mode takes to give up
         signalQueue.asyncAfter(wallDeadline: .now() + 35) { [weak self] in
+            self?.endConnectingAgain(id)
             self?.endOwnWork(id)
+        }
+    }
+
+    private func endConnectingAgain(_ id: UUID) {
+        _connectingAgain.mutate { current in
+            if current == id {
+                current = nil
+            }
         }
     }
 
@@ -329,7 +412,7 @@ class HoldBluetoothManager: InteractiveBluetoothManager {
                     return
                 }
 
-                report("Hold: no answer after \(idle) without a command")
+                report("Hold: no answer after \(idle) without a command, \(strength)")
             }
         }
 

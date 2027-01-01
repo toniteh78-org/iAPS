@@ -137,6 +137,16 @@ struct PumpLinkSheet: View {
             line(theme)
             row("Speed", speedText(live.speed), theme, color(speed: live.speed, theme))
             line(theme)
+            // Together, so the card stays within ten views
+            Group {
+                row(
+                    "Signal strength",
+                    strengthText(isConnected ? live.strength : nil),
+                    theme,
+                    color(strength: isConnected ? live.strength : nil, theme)
+                )
+                line(theme)
+            }
             row("Buttons of the pump", buttonsText(status, date), theme, isConnected ? theme.highText : theme.inRangeText)
             line(theme)
             row("Held connection", NSLocalizedString(status?.isHeld == true ? "held on" : "held off", comment: ""), theme)
@@ -157,6 +167,27 @@ struct PumpLinkSheet: View {
         guard let speed else { return "–" }
         let name = NSLocalizedString(speed > PumpLinkDay.slow ? "slow" : "good", comment: "Speed of the connection")
         return name + ", " + number(speed) + " " + NSLocalizedString("sec", comment: "Short form for seconds")
+    }
+
+    private func strengthText(_ strength: Int?) -> String {
+        guard let strength else { return "–" }
+        let name: String
+        if strength >= PumpLinkDay.goodSignal {
+            name = NSLocalizedString("good", comment: "Speed of the connection")
+        } else if strength >= PumpLinkDay.weakSignal {
+            name = NSLocalizedString("medium signal", comment: "Signal strength of the pump")
+        } else {
+            name = NSLocalizedString("weak signal", comment: "Signal strength of the pump")
+        }
+        return name + ", " + dBm(strength)
+    }
+
+    private func dBm(_ strength: Int) -> String { "\(strength) dBm" }
+
+    private func color(strength: Int?, _ theme: AppTheme) -> Color {
+        guard let strength else { return theme.secondary }
+        if strength >= PumpLinkDay.goodSignal { return theme.inRangeText }
+        return strength >= PumpLinkDay.weakSignal ? theme.label : theme.highText
     }
 
     @ViewBuilder private func today(_ theme: AppTheme) -> some View {
@@ -198,6 +229,12 @@ struct PumpLinkSheet: View {
                         .font(.system(size: 15.5, weight: .medium))
                         .foregroundStyle(color(event, theme))
                     Spacer(minLength: 0)
+                    if let strength = event.strength {
+                        Text(verbatim: dBm(strength))
+                            .font(.system(size: 13, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(color(strength: strength, theme))
+                    }
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -223,6 +260,11 @@ struct PumpLinkSheet: View {
         case .dropped:
             guard let seconds = event.seconds else { return NSLocalizedString("connection dropped", comment: "") }
             return format("dropped, was open for %@", duration(seconds))
+        case .silent:
+            guard let seconds = event.seconds else { return NSLocalizedString("no answer, closed", comment: "") }
+            return format("no answer, was open for %@", duration(seconds))
+        case .missed:
+            return NSLocalizedString("signal missed, connection kept", comment: "Connection to the pump")
         case .lost:
             let reason = event.reason.flatMap { FailedLoop.Reason(rawValue: $0) } ?? .noConnection
             return NSLocalizedString("lost loop", comment: "One loop") + ", " + reason.text.lowercased()
@@ -232,7 +274,9 @@ struct PumpLinkSheet: View {
     private func color(_ event: PumpLinkDay.Event, _ theme: AppTheme) -> Color {
         switch event.kind {
         case .saved: return theme.inRangeText
-        case .dropped: return theme.label
+        case .dropped,
+             .silent: return theme.label
+        case .missed: return theme.inRangeText
         case .lost: return theme.highText
         }
     }

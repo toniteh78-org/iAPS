@@ -10,6 +10,10 @@ struct PumpLinkDay: Codable, Identifiable {
             case saved
             /// The held connection was closed by the pump or by iOS
             case dropped
+            /// The pump did not answer on the held connection, so iAPS has closed it and made it again
+            case silent
+            /// One signal stayed without an answer, the second one was answered: the held connection stayed open
+            case missed
         }
 
         let at: Date
@@ -17,6 +21,8 @@ struct PumpLinkDay: Codable, Identifiable {
         /// Saved: after how long. Dropped: how long it was open.
         var seconds: Double?
         var reason: Int?
+        /// How strong the pump was received at that moment, in dBm
+        var strength: Int?
 
         var id: String { "\(at.timeIntervalSince1970) \(kind.rawValue)" }
     }
@@ -69,6 +75,9 @@ struct PumpLinkDay: Codable, Identifiable {
     static let goal = 5
     /// More seconds for 100 packets than this is a slow connection
     static let slow = 5.0
+    /// The pump is received well down to the first, and weakly below the second, in dBm
+    static let goodSignal = -70
+    static let weakSignal = -85
 }
 
 /// How the pump is connected at this moment. Only the Dana tells it.
@@ -90,6 +99,8 @@ final class PumpLink {
         var lastAnswer: Date?
         /// Seconds for 100 packets when the pump was last read
         var speed: Double?
+        /// How strong the pump is received, in dBm. Only the held connection measures it
+        var strength: Int?
     }
 
     /// Set once, when the app starts
@@ -127,15 +138,51 @@ final class PumpLink {
             lock.lock()
             current.since = Date()
             lock.unlock()
-        } else if message.hasPrefix("Dana - Hold: connection closed by the pump") {
-            let now = Date()
-            let open = live.since.map { now.timeIntervalSince($0) }
-            change(dayOf: now) { $0.events.append(PumpLinkDay.Event(at: now, kind: .dropped, seconds: open)) }
+        } else if message.hasPrefix("Dana - Hold: ") {
+            held(message)
         } else if message.contains("Device disconnected, name") || message.contains("Failed to disconnect: ") {
             lock.lock()
             current.since = nil
+            current.strength = nil
             lock.unlock()
         }
+    }
+
+    /// What the held connection tells about itself
+    private func held(_ message: String) {
+        let strength = Self.strength(in: message)
+        if let strength {
+            lock.lock()
+            current.strength = strength
+            lock.unlock()
+        }
+
+        let kind: PumpLinkDay.Event.Kind
+        if message.hasPrefix("Dana - Hold: connection closed by the pump") {
+            kind = .dropped
+        } else if message.hasPrefix("Dana - Hold: no answer to the second signal")
+            || message.hasPrefix("Dana - Hold: no answer after")
+        {
+            kind = .silent
+        } else if message.hasPrefix("Dana - Hold: the second signal was answered") {
+            kind = .missed
+        } else {
+            return
+        }
+
+        let now = Date()
+        let open = kind == .missed ? nil : live.since.map { now.timeIntervalSince($0) }
+        change(dayOf: now) {
+            $0.events.append(PumpLinkDay.Event(at: now, kind: kind, seconds: open, strength: strength))
+        }
+    }
+
+    /// "… signal strength -62 dBm"
+    private static func strength(in message: String) -> Int? {
+        guard let start = message.range(of: "signal strength "),
+              let end = message.range(of: " dBm", range: start.upperBound ..< message.endIndex)
+        else { return nil }
+        return Int(message[start.upperBound ..< end.lowerBound])
     }
 
     private func received() {

@@ -23,4 +23,13 @@ struct HoldRhythmTests {
         rhythm.answered()
         #expect(rhythm.pause == 1)
     }
+
+    /// Build 58 counted one failed try twice and waited 30 seconds
+    @Test func aSilentPumpAndOneFailedTryWaitFifteenSeconds() {
+        var rhythm = HoldRhythm()
+        rhythm.failed()
+        #expect(rhythm.pause == 5)
+        rhythm.failed()
+        #expect(rhythm.pause == 15)
+    }
 }
