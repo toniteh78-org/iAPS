@@ -635,17 +635,24 @@ extension PeripheralManager {
             data = encryptor.decodeSecondLevel(data: data)
         }
 
-        let rawMessage: Data
-        switch appendToReadBuffer(data) {
-        case .incomplete:
-            return
-        case .unrecoverable:
-            bluetoothManager.manager.cancelPeripheralConnection(connectedDevice)
-            return
-        case let .message(message):
-            rawMessage = message
-        }
+        // One chunk can hold the end of a message and the start of the next one. Nothing is added
+        // for the following rounds, they only take what is left in the buffer
+        while true {
+            switch appendToReadBuffer(data) {
+            case .incomplete:
+                return
+            case .unrecoverable:
+                bluetoothManager.manager.cancelPeripheralConnection(connectedDevice)
+                return
+            case let .message(message):
+                processRawMessage(message)
+            }
 
+            data = Data([])
+        }
+    }
+
+    private func processRawMessage(_ rawMessage: Data) {
         log.debug("Received message! Starting to decrypt data: \(rawMessage.hexString())", type: .receive)
         let decryptedData = encryptor.decodePacket(buffer: rawMessage, deviceName: deviceName)
 
@@ -687,8 +694,10 @@ extension PeripheralManager {
         stateLock.lock()
         defer { stateLock.unlock() }
 
-        readBuffer.append(data)
-        readBufferUpdatedAt = Date.now
+        if !data.isEmpty {
+            readBuffer.append(data)
+            readBufferUpdatedAt = Date.now
+        }
 
         guard readBuffer.count >= 6 else {
             // Buffer is not ready to be processed
@@ -716,18 +725,7 @@ extension PeripheralManager {
         }
 
         let length = Int(readBuffer[2])
-        guard length + 7 == readBuffer.count else {
-            guard readBuffer.count < length + 7 else {
-                // The buffer can never complete anymore. Get rid of it, otherwise every following
-                // message would be appended to it and this connection would never receive anything again
-                log
-                    .error(
-                        "Read buffer got out of sync. Should be: \(length + 7), currently: \(readBuffer.count). Data: \(readBuffer.hexString())"
-                    )
-                clearReadBuffer()
-                return .incomplete
-            }
-
+        guard length + 7 <= readBuffer.count else {
             // Not all packets have been received yet...
             log.debug("Not all packets have been received yet - Should be: \(length + 7), currently: \(readBuffer.count)")
             return .incomplete
@@ -743,8 +741,20 @@ extension PeripheralManager {
             return .incomplete
         }
 
-        let rawMessage = readBuffer
+        let rawMessage = readBuffer.subdata(in: 0 ..< length + 7)
+        let rest = readBuffer.subdata(in: length + 7 ..< readBuffer.count)
         clearReadBuffer()
+
+        // The pump has sent the next message right after this one. Its start is kept, otherwise
+        // the remainder of it would block the read buffer, and with it the end of a bolus
+        if let first = rest.first {
+            let isStart = first == PACKET_START_BYTE || first == ENCRYPTED_START_BYTE
+            log.warning("Two messages in one chunk, \(rest.count) bytes \(isStart ? "kept" : "discarded")")
+            if isStart {
+                readBuffer = rest
+                readBufferUpdatedAt = Date.now
+            }
+        }
 
         return .message(rawMessage)
     }
