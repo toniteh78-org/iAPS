@@ -111,6 +111,9 @@ final class PumpLink {
     private var readingSince: Date?
     private var packets = 0
     private var lastPacket: Date?
+    /// When the held connection was given back on purpose, and when it was last closed without an answer
+    private var releasedAt: Date?
+    private var silentAt: Date?
 
     /// Everything below is used only on this queue
     private let queue = DispatchQueue(label: "PumpLink.queue", qos: .utility)
@@ -157,8 +160,23 @@ final class PumpLink {
             lock.unlock()
         }
 
+        let now = Date()
         let kind: PumpLinkDay.Event.Kind
-        if message.hasPrefix("Dana - Hold: connection closed by the pump") {
+        var wasOpen: TimeInterval?
+        if message.hasPrefix("Dana - Hold: pump released") || message.hasPrefix("Dana - Hold: off") {
+            lock.lock()
+            releasedAt = now
+            lock.unlock()
+            return
+        } else if message.hasPrefix("Dana - Hold: connection closed by iAPS") {
+            // Closed on purpose, or already told by the line about the missing answer
+            lock.lock()
+            let known = [releasedAt, silentAt].compactMap { $0 }.max() ?? .distantPast
+            lock.unlock()
+            guard now.timeIntervalSince(known) > 10 else { return }
+            kind = .silent
+            wasOpen = Self.openSeconds(in: message)
+        } else if message.hasPrefix("Dana - Hold: connection closed by the pump") {
             kind = .dropped
         } else if message.hasPrefix("Dana - Hold: no answer to the second signal")
             || message.hasPrefix("Dana - Hold: no answer after")
@@ -170,11 +188,23 @@ final class PumpLink {
             return
         }
 
-        let now = Date()
-        let open = kind == .missed ? nil : live.since.map { now.timeIntervalSince($0) }
+        if kind == .silent {
+            lock.lock()
+            silentAt = now
+            lock.unlock()
+        }
+        let open = kind == .missed ? nil : wasOpen ?? live.since.map { now.timeIntervalSince($0) }
         change(dayOf: now) {
             $0.events.append(PumpLinkDay.Event(at: now, kind: kind, seconds: open, strength: strength))
         }
+    }
+
+    /// "… open for 4198 s, …"
+    private static func openSeconds(in message: String) -> TimeInterval? {
+        guard let start = message.range(of: "open for "),
+              let end = message.range(of: " s", range: start.upperBound ..< message.endIndex)
+        else { return nil }
+        return TimeInterval(message[start.upperBound ..< end.lowerBound])
     }
 
     /// "… signal strength -62 dBm"
