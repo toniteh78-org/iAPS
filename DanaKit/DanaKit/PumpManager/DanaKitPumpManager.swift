@@ -775,8 +775,9 @@ extension DanaKitPumpManager: PumpManager {
 
                         if self.state.basalDeliveryOrdinal == .tempBasal {
                             let result = try self.bluetooth.writeMessage(DanaBasalCancelTemporary())
+                            let isOver = try result.success || self.hasOldTempBasalEnded()
 
-                            guard result.success else {
+                            guard isOver else {
                                 self.disconnect()
                                 self.log.error("Could not cancel old temp basal")
                                 completion(
@@ -927,6 +928,23 @@ extension DanaKitPumpManager: PumpManager {
                 }
             }
         }
+    }
+
+    /// The pump refuses to cancel a temp basal which has just ended by itself. Then there is nothing left to cancel and
+    /// the new one can be sent. Only the pump decides that: any doubt counts as still running.
+    private func hasOldTempBasalEnded() throws -> Bool {
+        let result = try bluetooth.writeMessage(DanaGeneralGetInitialScreenInformation())
+
+        guard result.success,
+              let screen = result.data as? PacketGeneralGetInitialScreenInformation,
+              screen.basalDeliveryOrdinal == .active
+        else {
+            return false
+        }
+
+        log.info("Old temp basal had already ended")
+        logDeviceCommunication("Old temp basal had already ended, nothing to cancel", type: .delegateResponse)
+        return true
     }
 
     private func reportBasal(unitsPerHour: Double, duration: Double, percentage _: UInt16, isTempBasal: Bool, automatic: Bool) {
