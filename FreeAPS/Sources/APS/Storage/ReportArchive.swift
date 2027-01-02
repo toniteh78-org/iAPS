@@ -63,8 +63,11 @@ final class ReportArchive: NewGlucoseObserver, PumpHistoryObserver, CarbsObserve
 
     func pumpHistoryDidUpdate(_ events: [PumpHistoryEvent]) {
         // A bolus that was stopped is stored again with the corrected amount, so the amount is part of the key.
+        // The same for a temp basal that ended early because the pump was suspended: its duration gets shorter.
         let records = events.map { event -> (id: String, date: Date, item: PumpHistoryEvent) in
-            let id = event.amount.map { "\(event.id)#\($0)" } ?? event.id
+            let id = event.amount.map { "\(event.id)#\($0)" }
+                ?? event.durationMin.map { "\(event.id)#\($0)min" }
+                ?? event.id
             return (id: id, date: event.timestamp, item: event)
         }
         archive(records, kind: "pump")
