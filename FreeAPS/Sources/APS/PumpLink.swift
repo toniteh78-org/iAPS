@@ -234,9 +234,12 @@ final class PumpLink {
         lastPacket = nil
     }
 
-    func readingEnded() {
+    /// With the held connection all packets are told only after the reading, so its end is given and not guessed
+    func readingEnded(at end: Date) {
         lock.lock()
-        let started = readingSince, last = lastPacket, count = packets, connected = current.since
+        let started = readingSince, count = packets
+        let last = lastPacket.map { min($0, end) }
+        let connected = current.since.flatMap { $0 < end ? $0 : nil }
         readingSince = nil
         guard let started, let last, count >= Self.fewestPackets else {
             lock.unlock()
@@ -256,7 +259,7 @@ final class PumpLink {
     }
 
     /// A shorter reading says nothing about the speed
-    private static let fewestPackets = 60
+    private static let fewestPackets = 40
 
     // MARK: Loops
 

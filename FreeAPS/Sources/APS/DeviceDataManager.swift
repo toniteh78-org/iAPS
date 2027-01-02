@@ -381,7 +381,9 @@ final class BaseDeviceDataManager: Injectable, DeviceDataManager {
         PumpLink.shared.readingStarted()
         processQueue.safeSync {
             pumpManager.ensureCurrentPumpData { _ in
-                PumpLink.shared.readingEnded()
+                // The Dana writes its log through this queue, which is busy until the reading is done
+                let end = Date()
+                self.processQueue.async { PumpLink.shared.readingEnded(at: end) }
                 debug(.deviceManager, "Pump data updated.")
                 // directly in loop() function
                 //        guard !loopInProgress else {
