@@ -140,7 +140,11 @@ private struct ActiveActivity {
         activity.activityState == .active || activity.activityState == .stale
     }
 
-    func needsRecreation() -> Bool {
+    /// Also the limit for an activity which iOS calls active although it is no longer on the screen
+    static let hour: TimeInterval = 60 * 60
+    static let fewMinutes: TimeInterval = 5 * 60
+
+    func needsRecreation(after age: TimeInterval = ActiveActivity.hour) -> Bool {
         switch activity.activityState {
         case .dismissed,
              .ended,
@@ -151,8 +155,7 @@ private struct ActiveActivity {
             return true
         }
 
-        return -startDate.timeIntervalSinceNow >
-            TimeInterval(60 * 60)
+        return -startDate.timeIntervalSinceNow > age
     }
 }
 
@@ -201,7 +204,8 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
             object: nil,
             queue: nil
         ) { _ in
-            self.forceActivityUpdate()
+            // iOS does not tell when the island was swiped away, so opening the app always brings a new one
+            self.forceActivityUpdate(olderThan: ActiveActivity.fewMinutes)
         }
 
         // The strip goes or comes at once, also when it was answered from a notification
@@ -248,14 +252,14 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
 
     /// creates and tries to present a new activity update from the current Suggestion values if live activities are enabled in settings
     /// Ends existing live activities if live activities are not enabled in settings
-    private func forceActivityUpdate(force: Bool = false) {
+    private func forceActivityUpdate(force: Bool = false, olderThan age: TimeInterval = ActiveActivity.hour) {
         // just before app resigns active, show a new activity
         // only do this if there is no current activity or the current activity is older than 1h
         if settings.useLiveActivity {
-            if force || currentActivity?.needsRecreation() ?? true,
+            if force || currentActivity?.needsRecreation(after: age) ?? true,
                let suggestion = storage.retrieveFile(OpenAPS.Enact.suggested, as: Suggestion.self)
             {
-                suggestionDidUpdate(suggestion)
+                show(suggestion, loopDate: lastLoopDate(for: suggestion), olderThan: age)
             }
         } else {
             enqueue { await self.endActivity() }
@@ -275,7 +279,10 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
     /// The app is often relaunched in the background, where iOS does not allow a new activity.
     /// The one already on the lock screen is therefore taken over, instead of being ended as unknown.
     @MainActor private func adoptExistingActivity() {
-        if let currentActivity, currentActivity.isVisible { return }
+        if let currentActivity {
+            if currentActivity.isVisible { return }
+            debug(.service, "Live activity is gone: \(currentActivity.activity.activityState)")
+        }
         currentActivity = Activity<LiveActivityAttributes>.activities
             .map { ActiveActivity(activity: $0, startDate: $0.attributes.startDate) }
             .filter(\.isVisible)
@@ -283,11 +290,14 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
     }
 
     /// attempts to present this live activity state, creating a new activity if none exists yet
-    @MainActor private func pushUpdate(_ state: LiveActivityAttributes.ContentState) async {
+    @MainActor private func pushUpdate(
+        _ state: LiveActivityAttributes.ContentState,
+        olderThan age: TimeInterval = ActiveActivity.hour
+    ) async {
         adoptExistingActivity()
 
         if let currentActivity {
-            if currentActivity.needsRecreation(), UIApplication.shared.applicationState == .active {
+            if currentActivity.needsRecreation(after: age), UIApplication.shared.applicationState == .active {
                 // activity is old. The new one replaces it only when iOS has accepted it
                 if await startActivity(state) { return }
             }
@@ -335,13 +345,14 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
             )
 
             currentActivity = ActiveActivity(activity: activity, startDate: Date.now)
+            debug(.service, "Live activity started")
 
             // then show the actual content
             await activity.update(content(for: state))
             await endActivities(except: activity.id)
             return true
         } catch {
-            print("activity creation error: \(error)")
+            debug(.service, "Live activity not started: \(error)")
             return false
         }
     }
@@ -392,6 +403,7 @@ final class LiveActivityBridge: Injectable, ObservableObject, SettingsObserver {
     /// ends all live activities immediateny
     @MainActor private func endActivity() async {
         if let currentActivity {
+            debug(.service, "Live activity ended, it is turned off in the settings")
             await currentActivity.activity.end(nil, dismissalPolicy: .immediate)
             self.currentActivity = nil
         }
@@ -425,7 +437,7 @@ extension LiveActivityBridge: SuggestionObserver, EnactedSuggestionObserver, Pum
             (suggestion.timestamp ?? .distantPast)
     }
 
-    private func show(_ suggestion: Suggestion, loopDate: Date) {
+    private func show(_ suggestion: Suggestion, loopDate: Date, olderThan age: TimeInterval = ActiveActivity.hour) {
         guard settings.useLiveActivity else {
             if !Activity<LiveActivityAttributes>.activities.isEmpty {
                 enqueue { await self.endActivity() }
@@ -435,7 +447,7 @@ extension LiveActivityBridge: SuggestionObserver, EnactedSuggestionObserver, Pum
         defer { self.suggestion = suggestion }
 
         guard let state = makeState(for: suggestion, loopDate: loopDate) else { return }
-        enqueue { await self.pushUpdate(state) }
+        enqueue { await self.pushUpdate(state, olderThan: age) }
     }
 
     private func makeState(for suggestion: Suggestion, loopDate: Date) -> LiveActivityAttributes.ContentState? {
