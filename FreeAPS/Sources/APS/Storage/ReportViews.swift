@@ -1956,7 +1956,7 @@ struct RptFilterSheet: View {
                     Stepper(value: $prefs.goals.minInRange, in: 30 ... 100, step: 5) {
                         Text(l.t("В диапазон, поне", "Im Bereich, mindestens", "In range, at least") + " \(Int(prefs.goals.minInRange))%")
                     }
-                    Stepper(value: $prefs.goals.maxLow, in: 1 ... 20, step: 1) {
+                    Stepper(value: $prefs.goals.maxLow, in: 0 ... 20, step: 1) {
                         Text(l.t("Ниска, най-много", "Niedrig, höchstens", "Low, at most") + " \(Int(prefs.goals.maxLow))%")
                     }
                 }
