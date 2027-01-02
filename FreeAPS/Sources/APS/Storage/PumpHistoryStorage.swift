@@ -102,7 +102,10 @@ final class BasePumpHistoryStorage: PumpHistoryStorage, Injectable {
                     if isCancel {
                         // The pump was suspended: the running temp basal ends here and does not come back with the resume.
                         // The idea to close the stored event is from Trio (PumpHistoryStorage, updateMutablePumpEvent).
-                        guard events.contains(where: { $0.type == .suspend }) else { return [] }
+                        // The same when iAPS has cancelled it: the profile begins at that moment and no new one is sent.
+                        guard events.contains(where: {
+                            $0.type == .suspend || ($0.type == .basal && abs($0.date.timeIntervalSince(dose.endDate)) < 1)
+                        }) else { return [] }
                         return PercentTempBasal.closed(in: storedEvents, at: dose.endDate)
                     }
 
