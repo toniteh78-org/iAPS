@@ -4418,6 +4418,9 @@ Enact a temp Basal or a temp target */
 "no answer, closed" = "no answer, closed";
 "no answer, was open for %@" = "no answer, was open for %@";
 "signal missed, connection kept" = "signal missed, connection kept";
+"Import from Claude" = "Import from Claude";
+"The food from Claude is not complete, nothing was imported." = "The food from Claude is not complete, nothing was imported.";
+"No food from Claude is copied. Copy the whole block and try again." = "No food from Claude is copied. Copy the whole block and try again.";
 "Lost loops a day, the goal is at most 5" = "Lost loops a day, the goal is at most 5";
 "Lost short" = "Lost";
 "Saved short" = "Saved";

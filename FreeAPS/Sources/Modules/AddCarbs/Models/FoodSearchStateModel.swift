@@ -187,6 +187,23 @@ import SwiftUI
         return openverseImageResults + openFoodFactsImageResults
     }
 
+    /// Only fills in the foods. The user checks them and saves the meal.
+    func importFromClaude() {
+        cancelSearchTask()
+        showingFoodSearch = true
+        do {
+            let group = try ClaudeFoodImport().read(UIPasteboard.general.string)
+            searchResultsState.searchResults = [group] + searchResultsState.searchResults
+            // A second tap or the next meal must not add the same food again
+            UIPasteboard.general.items = []
+        } catch {
+            latestSearchIcon = "clipboard"
+            latestSearchError = (error as? ClaudeFoodImport.Failure) == .incomplete ?
+                NSLocalizedString("The food from Claude is not complete, nothing was imported.", comment: "") :
+                NSLocalizedString("No food from Claude is copied. Copy the whole block and try again.", comment: "")
+        }
+    }
+
     func retryAIAnalysis() {
         if let request = aiAnalysisRequest {
             startAIAnalysis(analysisRequest: request)

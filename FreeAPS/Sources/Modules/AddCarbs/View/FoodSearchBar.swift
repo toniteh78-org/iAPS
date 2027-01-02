@@ -91,8 +91,10 @@ struct FoodSearchBar: View {
                         .buttonStyle(PlainButtonStyle())
                     }
                 }
-                .padding(.trailing, 14)
+                .padding(.trailing, offersImport ? 0 : 14)
                 .padding(.vertical, 12)
+
+                if offersImport { importButton.padding(.trailing, 5) }
             }
             .padding(.leading, 5)
             .glassCapsule()
@@ -186,6 +188,29 @@ struct FoodSearchBar: View {
                 }
             }
         }
+    }
+
+    /// In the free end of the field, so nothing below moves. While something is written its place belongs to the cross.
+    private var offersImport: Bool {
+        state.foodSearchText.isEmpty && !state.showSavedFoods && state.latestMultipleSelectSearch == nil
+    }
+
+    private var importButton: some View {
+        Button {
+            UIApplication.shared.endEditing()
+            state.importFromClaude()
+        } label: {
+            ZStack {
+                Image(systemName: "clipboard").font(.system(size: 20, weight: .medium))
+                Image(systemName: "arrow.down").font(.system(size: 9, weight: .bold)).offset(y: 2)
+            }
+            .foregroundColor(.purple)
+            .frame(width: 36, height: 36)
+            .glassCapsule(tint: .purple, strength: 0.2)
+            .contentShape(Circle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityLabel(Text("Import from Claude"))
     }
 
     private func tile(

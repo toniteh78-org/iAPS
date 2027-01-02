@@ -1732,6 +1732,9 @@
 "no answer, closed" = "без отговор, затворена";
 "no answer, was open for %@" = "без отговор, стояла %@";
 "signal missed, connection kept" = "пропуснат сигнал, връзката остана";
+"Import from Claude" = "Внеси от Claude";
+"The food from Claude is not complete, nothing was imported." = "Храната от Claude не е пълна, нищо не е внесено.";
+"No food from Claude is copied. Copy the whole block and try again." = "Няма копирана храна от Claude. Копирай целия блок и опитай пак.";
 "Lost loops a day, the goal is at most 5" = "Неуспешни на ден, целта е до 5";
 "Lost short" = "Неусп.";
 "Saved short" = "Спас.";

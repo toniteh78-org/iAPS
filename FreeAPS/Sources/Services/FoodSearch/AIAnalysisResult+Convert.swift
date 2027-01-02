@@ -1,5 +1,30 @@
 import Foundation
 
+/// Food which Claude has recognised in a chat and the user has copied. It is the same answer as from the API, so it is read
+/// in the same way. Nothing is guessed here: with a missing or impossible number nothing is imported at all.
+struct ClaudeFoodImport: AnalysisServiceBase {
+    enum Failure: Error {
+        case noFood
+        case incomplete
+    }
+
+    func read(_ text: String?) throws -> FoodItemGroup {
+        // Anything else which was copied is not looked at and not written into the log
+        guard let text, text.contains("\"food_items\"") else { throw Failure.noFood }
+        guard let result = try? decode(text, as: AIAnalysisResult.self) else { throw Failure.incomplete }
+        guard !result.foodItems.isEmpty, result.foodItems.allSatisfy(isComplete) else { throw Failure.incomplete }
+        return AIAnalysisResult.createFoodItemGroup(result: result, source: .aiPhoto)
+    }
+
+    private func isComplete(_ item: AnalysiedFoodItem) -> Bool {
+        guard let portion = item.portionEstimateSize, portion > 0, portion <= 3000, let carbs = item.carbsPer100 else {
+            return false
+        }
+        let macros = [carbs, item.fatPer100 ?? 0, item.proteinPer100 ?? 0]
+        return macros.allSatisfy { $0 >= 0 && $0 <= 100 } && macros.reduce(0, +) <= 105
+    }
+}
+
 extension AIAnalysisResult {
     static func createFoodItemGroup(
         result: AIAnalysisResult,

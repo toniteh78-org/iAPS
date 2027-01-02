@@ -4469,6 +4469,9 @@ Enact a temp Basal or a temp target */
 "no answer, closed" = "keine Antwort, geschlossen";
 "no answer, was open for %@" = "keine Antwort, war %@ offen";
 "signal missed, connection kept" = "Signal verpasst, Verbindung blieb";
+"Import from Claude" = "Von Claude importieren";
+"The food from Claude is not complete, nothing was imported." = "Das Essen von Claude ist unvollständig, nichts wurde importiert.";
+"No food from Claude is copied. Copy the whole block and try again." = "Kein Essen von Claude kopiert. Kopiere den ganzen Block und versuche es erneut.";
 "Lost loops a day, the goal is at most 5" = "Verlorene Loops pro Tag, Ziel höchstens 5";
 "Lost short" = "Verl.";
 "Saved short" = "Gerett.";
